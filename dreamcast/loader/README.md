@@ -59,7 +59,7 @@ Base del juego: `make_gdi.py --src <carpeta>` acepta el GDI original (con `--unp
 
 Loader y menú: Tortita (ez2torta) — https://github.com/ez2torta. `handoff.S` está copiado sin cambios desde
 naomi-dc-port-kit / senkosp2dreamcast de CaptainKoffski (MIT); el patrón del loader sigue su `loader/main.c`.
-Se compila con KallistiOS (BSD). La portada (`assets/cover_src.jpg`) la pone cada usuario; no se distribuye.
+Se compila con KallistiOS (BSD). La portada (`assets/cover_src.jpg`) es arte de SEGA / SNK Playmore; está versionada a petición del autor del repositorio y no es parte de la licencia del código (ver `NOTICE.md`).
 
 ## Cheats (experimental)
 

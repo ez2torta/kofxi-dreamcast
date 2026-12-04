@@ -3,7 +3,7 @@
 *[Read in English](README.md)*
 
 Arma un GDI de Dreamcast de **The King of Fighters XI** desde **tus propias ROM de Atomiswave**, con un loader que permite
-elegir layouts de botones y cheats antes de empezar. No incluye ROM, imágenes de disco, BIOS ni arte del juego.
+elegir layouts de botones y cheats antes de empezar. No incluye ROM, imágenes de disco ni BIOS; el único arte del juego es la portada del loader.
 
 > **Créditos:** el primer port de KOF XI a Dreamcast es obra de **megavolt**. La conversión del programa de Atomiswave a
 > Dreamcast que se usa aquí es suya, incluida sin cambios y con crédito. Este proyecto rearma ese port desde las ROM y le
@@ -19,7 +19,8 @@ Todo corre en tu navegador; las ROM no se suben. Produce el mismo disco que `mak
 - **Armado sin GDI de referencia** (`TEMPLATES=generated`, el predeterminado si no hay plantillas extraídas): los archivos del
   juego son idénticos byte a byte a los de referencia; un tester reportó que el disco armado en la web funciona.
 - **Save inicial:** todos los personajes, subjefes y jefes desbloqueados, free play activo e inglés por defecto
-  (`make dc-gdi LANG_GAME=es|ja FREEPLAY=0`). El port no guarda ajustes, así que valen en cada arranque.
+  (`make dc-gdi LANG_GAME=es|ja FREEPLAY=0`), y el BUTTON SETTINGS del juego del port de megavolt (X=LP, A=LK, Y=HP, B=HK),
+  que es lo que suponen los layouts del loader. El port no guarda ajustes, así que valen en cada arranque.
 - Driver de GD-ROM propio (`DC_DRIVER=own`) y música alternativa: experimentales, sin probar en consola.
 
 Se agradecen reportes en emulador y consola real (abre un issue).
@@ -48,7 +49,7 @@ make dc-gdi                                 # ahora usa TEMPLATES=reference
 ```
 
 ## Opcionales
-- **Portada:** pon un JPEG en `dreamcast/loader/assets/cover_src.jpg`.
+- **Portada:** el loader muestra la carátula de Dreamcast (`dreamcast/loader/assets/cover_src.jpg`, © SEGA / SNK Playmore, ver [NOTICE.md](NOTICE.md)); cambia ese JPEG para usar otra. Necesita Pillow; sin Pillow el loader se compila sin portada.
 - **Mad Gear:** el loader lo ofrece solo si existe `dreamcast/loader/madgear_data.h`, que no se incluye.
 - **Driver de GD-ROM propio** (`DC_DRIVER=own`) y música alternativa: ver [gdi-from-rom](dreamcast/gdi-from-rom/README.md).
 
@@ -64,5 +65,5 @@ make dc-gdi                                 # ahora usa TEMPLATES=reference
 | `docs/` | planes e informes fechados; son históricos y pueden citar archivos que no están aquí |
 
 ## Licencia
-Código propio: [MIT](LICENSE). La conversión de megavolt, `third_party/` y `src/aw_crypto.py` conservan sus propios términos;
+Código propio: [MIT](LICENSE). La conversión de megavolt, la portada, `third_party/` y `src/aw_crypto.py` conservan sus propios términos;
 ver [NOTICE.md](NOTICE.md). The King of Fighters XI es © SNK. Proyecto no oficial.

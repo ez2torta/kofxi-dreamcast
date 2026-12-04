@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""nvram.py: free play e idioma cambian solo sus bytes y sus CRC, en las dos copias; el resto queda igual que la base."""
+"""nvram.py: free play, idioma y botones cambian solo sus bytes y sus CRC, en las dos copias; el resto queda igual que la base."""
 import importlib.util, struct, unittest, zlib
 from pathlib import Path
 
@@ -26,16 +26,43 @@ class T(unittest.TestCase):
                 changed = {i for i in range(len(base)) if b[i] != base[i]}
                 allowed = {s + k for s in (0x120, 0x148) for k in (0, 0x14, 0x15, 0x16, 0x17)} | \
                           {s + k for s in (0x240, 0x260) for k in (2, 8, 9, 10, 11)}
-                allowed |= set(range(N.BUTTONS_OFF, N.BUTTONS_OFF + len(N.BUTTONS)))
+                allowed |= {o + k for o in N.BUTTONS_OFFS for k in range(len(N.BUTTONS))}
+                allowed |= {0x80 + k for k in [*range(0x1C, 0x24), *range(0x44, 0x48)]}   # CRC del id 2 y de la cabecera activa
                 self.assertLessEqual(changed, allowed)
-                self.assertEqual(b[N.BUTTONS_OFF:N.BUTTONS_OFF + 20], N.BUTTONS)
+                self.check_buttons(b)
                 self.assertFalse(any(b[len(base):]))
+
+    def check_buttons(self, b):
+        """Lo que hace el juego (0x8C0F4410): cabecera con magia y CRC válidos, id 2 activo, y la copia leída con su CRC."""
+        active = []
+        for h in N.HEADERS:
+            self.assertTrue(N._header_ok(b, h))
+            if b[h + 5 + N.BUTTONS_ID]:
+                active.append(h)
+                for k, o in enumerate(N.BUTTONS_OFFS):
+                    self.assertEqual(b[o:o + 10], N.BUTTONS)
+                    self.assertEqual(struct.unpack_from("<I", b, h + 0x0C + 8 * N.BUTTONS_ID + 4 * k)[0], zlib.crc32(b[o:o + 10]))
+        self.assertEqual(active, [0x80])
+        self.assertGreater(b[0x80 + 0x48], b[0x20 + 0x48])   # la de 0x80 es la más nueva
+        self.assertEqual(struct.unpack("<5H", N.BUTTONS), (3, 0, 4, 1, 2))
 
     def test_base_is_spanish_without_freeplay(self):
         b, base = bytearray(N.build("es", False)), N.BASE.read_bytes()
-        self.assertEqual(base[N.BUTTONS_OFF:N.BUTTONS_OFF + 20], bytes.fromhex("0000030001000400020000000300010004000200"))  # fábrica
-        b[N.BUTTONS_OFF:N.BUTTONS_OFF + 20] = base[N.BUTTONS_OFF:N.BUTTONS_OFF + 20]
+        self.assertEqual(base[0x2038:0x204C], bytes.fromhex("0000030001000400020000000300010004000200"))  # fábrica
+        b[0x2038:0x204C] = base[0x2038:0x204C]
+        b[0x80:0xE0] = base[0x80:0xE0]
         self.assertEqual(bytes(b[:len(base)]), base)
+
+    def test_megavolt_nvram_uses_the_same_buttons(self):
+        """En la cola del disco de megavolt (si está), la cabecera válida más nueva apunta a 3,0,4,1,2 en la copia 1."""
+        tail = HERE / "templates" / "track03_tail.bin.xz"
+        if not tail.exists():
+            self.skipTest("sin la cola de referencia")
+        import lzma
+        m = lzma.decompress(tail.read_bytes())
+        h = max((h for h in N.HEADERS if N._header_ok(m, h)), key=lambda h: m[h + 0x48])
+        self.assertEqual(struct.unpack_from("<I", m, h + 0x0C + 8 * N.BUTTONS_ID)[0], zlib.crc32(m[0x2038:0x2042]))
+        self.assertEqual(m[0x2038:0x2042], N.BUTTONS)
 
 
 if __name__ == "__main__":

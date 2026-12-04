@@ -24,6 +24,7 @@ SOFTWARE.
 Scope: this license covers the code written for this project. It does NOT
 cover the files listed in NOTICE.md as third-party work, in particular
 megavolt's Atomiswave -> Dreamcast conversion
-(dreamcast/gdi-from-rom/dc_conversion.json, dc_conversion.S), the code under
+(dreamcast/gdi-from-rom/dc_conversion.json, dc_conversion.S), the loader cover
+art (dreamcast/loader/assets/cover_src.jpg, (c) SEGA / SNK Playmore), the code under
 third_party/ (its own MIT license) and src/aw_crypto.py (BSD-3-Clause, see
 LICENSES/BSD-3-Clause-MAME.txt).

@@ -141,8 +141,23 @@ export function buildNvram(base, lang = "en", freeplay = true) {
   const buf = new Uint8Array(8 * SEC); buf.set(base);
   patchRecord(buf, [[0x120, 0x148], 0x28, 0x14], 0, freeplay ? 1 : 0);     // SXA_CREDIT_CONF: GAME MODE
   patchRecord(buf, [[0x240, 0x260], 0x20, 0x08], 2, LANGS[lang]);           // SXA_SYSTEM_SETTING: LANGUAGE
-  buf.set(hex("0300000004000100020002000000030001000400"), 0x2038);           // BUTTON SETTINGS de megavolt (ver nvram.py)
+  setGamePage(buf, 2, [0x2038, 0x2042], hex("03000000040001000200"));     // BUTTON SETTINGS 3,0,4,1,2 como en el port de megavolt
   return buf;
+}
+/** Página de ajustes del juego: dos copias y sus CRC32 en las cabeceras de respaldo (0x20 y 0x80) que la tienen activa (ver nvram.py). */
+function setGamePage(buf, id, offs, data) {
+  const v = new DataView(buf.buffer);
+  for (const o of offs) buf.set(data, o);
+  let done = 0;
+  for (const h of [0x20, 0x80]) {
+    if (v.getUint32(h, true) !== 0x01234567 || v.getUint32(h + 0x44, true) !== crc32(buf.subarray(h, h + 0x44)))
+      throw new Error("NVRAM base: cabecera de respaldo en 0x" + h.toString(16) + " inválida");
+    if (!buf[h + 5 + id]) continue;
+    offs.forEach((o, k) => v.setUint32(h + 0x0C + 8 * id + 4 * k, crc32(buf.subarray(o, o + data.length)), true));
+    v.setUint32(h + 0x44, crc32(buf.subarray(h, h + 0x44)), true);
+    done++;
+  }
+  if (!done) throw new Error("NVRAM base: ninguna cabecera tiene activa la página " + id);
 }
 export const NVRAM_BASE_SHA = "3bfe4ce0d5caf7397c12e4029ee342837214a1836f3891718f9737024dd897fb";
 

@@ -26,7 +26,7 @@ help:
 	@echo "make dc-test                      pruebas en el PC; omiten lo que falte"
 	@echo "make web-site                     builder web estático en build/site"
 	@echo "make web-test [WEB_REF=<GDI>]     núcleo web contra las ROM (y contra un GDI de Python)"
-	@echo "make web-assets                   regenera web/assets (loader sin portada ni Mad Gear, IP.BIN)"
+	@echo "make web-assets                   regenera web/assets (loader con portada y sin Mad Gear, IP.BIN)"
 
 need-ref:
 	@test -n "$(REF)" || { echo "falta REF=<carpeta del GDI de referencia>"; exit 1; }
@@ -78,7 +78,8 @@ web-test:
 	LANG_GAME=$(LANG_GAME) FREEPLAY=$(FREEPLAY) node web/test_core.mjs "$(ROM_DIR)" $(WEB_REF)
 
 web-assets:
-	test ! -e dreamcast/loader/assets/cover_src.jpg && test ! -e dreamcast/loader/madgear_data.h || { echo "quita la portada y madgear_data.h: el loader web va sin ellos"; exit 1; }
+	test ! -e dreamcast/loader/madgear_data.h || { echo "quita madgear_data.h: el loader web va sin Mad Gear"; exit 1; }
+	$(PYTHON) -I -c 'import PIL' || { echo "falta Pillow: el loader web lleva la portada"; exit 1; }
 	bash -c 'source tools/kos/environ.sh >/dev/null 2>&1 && make -C dreamcast/loader clean all'
 	cp dreamcast/loader/build/1ST_READ.BIN web/assets/
 	tools/kos/utils/makeip/makeip -f -g "KING OF FIGHTERS XI" -c HOMEBREW -i GD-ROM1/1 -p 0619810 -d 20261201 web/assets/IP.BIN >/dev/null

@@ -10,10 +10,14 @@ Registros que se cambian (cada uno: datos + CRC32 de 4 B + nombre; dos copias; e
 entero con el campo del CRC en cero, como hace 0x8C0FD38A):
   SXA_CREDIT_CONF     0x120 y 0x148, 40 B, CRC en +0x14; byte 0 = GAME MODE (0 normal, 1 FREE PLAY)
   SXA_SYSTEM_SETTING  0x240 y 0x260, 32 B, CRC en +0x08; byte 1 = AREA, byte 2 = LANGUAGE (0 japonés, 1 inglés, 2 español)
-Además, BUTTON SETTINGS: página 2 de los ajustes del juego (5 u16, función A..E -> SHOT n; RAM 0x8C189134, leída y escrita por
-0x8C05B4F0/0x8C05B5A4), dos copias en 0x2038 y 0x2042, sin CRC. La base trae los valores de fábrica (0,3,1,4,2, escritos por
-0x8C05B7E8); aquí van los de la NVRAM del port de megavolt, la asignación que recomienda su readme (X=LP, A=LK, Y=HP, B=HK) y
-sobre la que se armaron los layouts del loader. Con los de fábrica, LP y LK quedan cambiados.
+Además, BUTTON SETTINGS: página 2 de los ajustes del juego (5 u16, función A..E -> SHOT n; RAM 0x8C189134, leída por 0x8C05B4F0
+con la rutina de respaldo 0x8C0F4410, id 2), dos copias de 10 B en 0x2038 y 0x2042. Los ajustes del juego no llevan CRC propio: sus CRC32
+(uno por copia) están en la cabecera de respaldo, también con dos copias de 96 B en 0x20 y 0x80 (magia 67 45 23 01, bandera por id en
++5+id, CRC de la copia 1 y 2 del id n en +0x0C+8n y +0x10+8n, CRC32 de los primeros 68 B en +0x44, contador en +0x48). Si el CRC de la
+página no cuadra, el juego la descarta y vuelve a los botones de fábrica (0,3,1,4,2, escritos por 0x8C05B7E8), con LP<->LK y HP<->HK
+cambiados respecto del readme del port. Aquí van en las dos copias los que usa la NVRAM del port de megavolt (3,0,4,1,2: su copia 1,
+la que su cabecera marca como válida y más nueva), la asignación de su readme (X=LP, A=LK, Y=HP, B=HK) y sobre la que se armaron los
+layouts del loader; y se recalculan los CRC en cada cabecera que tenga el id 2 activo.
 
   python3 -I nvram.py --lang en --out nvram.bin [--no-freeplay]
 """
@@ -27,8 +31,11 @@ SIZE = 0x4000                       # la cola mide 8 sectores; el juego lee los 
 LANGS = {"ja": 0, "en": 1, "es": 2}
 CREDIT = ((0x120, 0x148), 0x28, 0x14)
 SYSTEM = ((0x240, 0x260), 0x20, 0x08)
-BUTTONS_OFF = 0x2038
-BUTTONS = bytes.fromhex("0300000004000100020002000000030001000400")   # dos copias de 10 B, tal como en la NVRAM de megavolt
+BUTTONS_OFFS = (0x2038, 0x2042)
+BUTTONS = bytes.fromhex("03000000040001000200")   # 3,0,4,1,2: copia 1 de la NVRAM de megavolt (la válida en su cabecera)
+BUTTONS_ID = 2
+HEADERS = (0x20, 0x80)
+HEADER_MAGIC = 0x01234567          # bytes 67 45 23 01
 
 
 def _crc(rec, crc_off):
@@ -47,6 +54,29 @@ def _patch(buf, spec, byte, value):
         struct.pack_into("<I", buf, s + crc_off, _crc(buf[s:s + size], crc_off))
 
 
+def _header_ok(buf, h):
+    return struct.unpack_from("<I", buf, h)[0] == HEADER_MAGIC and \
+        struct.unpack_from("<I", buf, h + 0x44)[0] == zlib.crc32(bytes(buf[h:h + 0x44]))
+
+
+def _set_game_page(buf, page_id, offs, data):
+    """Escribe las dos copias de una página de ajustes del juego y sus CRC en las cabeceras de respaldo que la tienen activa."""
+    for o in offs:
+        buf[o:o + len(data)] = data
+    done = 0
+    for h in HEADERS:
+        if not _header_ok(buf, h):
+            raise ValueError("cabecera de respaldo en 0x%X inválida: base inesperada" % h)
+        if not buf[h + 5 + page_id]:
+            continue
+        for k, o in enumerate(offs):
+            struct.pack_into("<I", buf, h + 0x0C + 8 * page_id + 4 * k, zlib.crc32(bytes(buf[o:o + len(data)])))
+        struct.pack_into("<I", buf, h + 0x44, zlib.crc32(bytes(buf[h:h + 0x44])))
+        done += 1
+    if not done:
+        raise ValueError("ninguna cabecera de respaldo tiene activa la página %d" % page_id)
+
+
 def build(lang="en", freeplay=True):
     base = BASE.read_bytes()
     if hashlib.sha256(base).hexdigest() != BASE_SHA:
@@ -56,7 +86,7 @@ def build(lang="en", freeplay=True):
     buf = bytearray(base) + bytes(SIZE - len(base))
     _patch(buf, CREDIT, 0, 1 if freeplay else 0)
     _patch(buf, SYSTEM, 2, LANGS[lang])
-    buf[BUTTONS_OFF:BUTTONS_OFF + len(BUTTONS)] = BUTTONS
+    _set_game_page(buf, BUTTONS_ID, BUTTONS_OFFS, BUTTONS)
     return bytes(buf)
 
 

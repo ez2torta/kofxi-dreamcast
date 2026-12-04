@@ -12,8 +12,10 @@ build/
 # Se generan en la máquina de cada usuario
 dreamcast/gdi-from-rom/templates/
 
+# Portada: solo se versiona la fuente; lo convertido se regenera
+dreamcast/loader/assets/*
+!dreamcast/loader/assets/cover_src.jpg
 # Opcionales locales
-dreamcast/loader/assets/
 dreamcast/loader/madgear_data.h
 
 # Salidas de compilación

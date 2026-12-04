@@ -10,9 +10,9 @@ Las ROM no salen del navegador. Publicada en https://ez2torta.github.io/kofxi-dr
 | `core.js` | descifrado, conversión, plantillas y disco final | `aw_crypto.py`, `roms.py`, `dc_conversion.py`, `gen_templates.py`, `assemble.py`, `make_gdi.py` |
 | `zip.js` | leer el `.zip` del set y escribir el de salida | — |
 | `worker.js`, `app.js`, `index.html`, `style.css` | página (inglés y español) | — |
-| `assets/1ST_READ.BIN` | loader compilado con KOS `705c8629`, **sin portada ni Mad Gear** | `make dc-loader` |
+| `assets/1ST_READ.BIN` | loader compilado con KOS `705c8629`, **con portada y sin Mad Gear** | `make dc-loader` |
 | `assets/IP.BIN` | `makeip` de KOS con los mismos campos que `gen_templates.py` | — |
-| `nvram_unlocked.bin` (copiado de `dreamcast/gdi-from-rom/`) | save base; `core.js` aplica free play e idioma como `nvram.py` |
+| `nvram_unlocked.bin` (copiado de `dreamcast/gdi-from-rom/`) | save base; `core.js` aplica free play, idioma y botones como `nvram.py` |
 | `test_core.mjs` | prueba en Node contra las ROM y un GDI de Python | — |
 
 ```sh
