@@ -26,12 +26,16 @@ class T(unittest.TestCase):
                 changed = {i for i in range(len(base)) if b[i] != base[i]}
                 allowed = {s + k for s in (0x120, 0x148) for k in (0, 0x14, 0x15, 0x16, 0x17)} | \
                           {s + k for s in (0x240, 0x260) for k in (2, 8, 9, 10, 11)}
+                allowed |= set(range(N.BUTTONS_OFF, N.BUTTONS_OFF + len(N.BUTTONS)))
                 self.assertLessEqual(changed, allowed)
+                self.assertEqual(b[N.BUTTONS_OFF:N.BUTTONS_OFF + 20], N.BUTTONS)
                 self.assertFalse(any(b[len(base):]))
 
     def test_base_is_spanish_without_freeplay(self):
-        b = N.build("es", False)
-        self.assertEqual(b[:len(N.BASE.read_bytes())], N.BASE.read_bytes())
+        b, base = bytearray(N.build("es", False)), N.BASE.read_bytes()
+        self.assertEqual(base[N.BUTTONS_OFF:N.BUTTONS_OFF + 20], bytes.fromhex("0000030001000400020000000300010004000200"))  # fábrica
+        b[N.BUTTONS_OFF:N.BUTTONS_OFF + 20] = base[N.BUTTONS_OFF:N.BUTTONS_OFF + 20]
+        self.assertEqual(bytes(b[:len(base)]), base)
 
 
 if __name__ == "__main__":

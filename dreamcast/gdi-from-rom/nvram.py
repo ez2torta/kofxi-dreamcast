@@ -10,6 +10,10 @@ Registros que se cambian (cada uno: datos + CRC32 de 4 B + nombre; dos copias; e
 entero con el campo del CRC en cero, como hace 0x8C0FD38A):
   SXA_CREDIT_CONF     0x120 y 0x148, 40 B, CRC en +0x14; byte 0 = GAME MODE (0 normal, 1 FREE PLAY)
   SXA_SYSTEM_SETTING  0x240 y 0x260, 32 B, CRC en +0x08; byte 1 = AREA, byte 2 = LANGUAGE (0 japonés, 1 inglés, 2 español)
+Además, BUTTON SETTINGS: página 2 de los ajustes del juego (5 u16, función A..E -> SHOT n; RAM 0x8C189134, leída y escrita por
+0x8C05B4F0/0x8C05B5A4), dos copias en 0x2038 y 0x2042, sin CRC. La base trae los valores de fábrica (0,3,1,4,2, escritos por
+0x8C05B7E8); aquí van los de la NVRAM del port de megavolt, la asignación que recomienda su readme (X=LP, A=LK, Y=HP, B=HK) y
+sobre la que se armaron los layouts del loader. Con los de fábrica, LP y LK quedan cambiados.
 
   python3 -I nvram.py --lang en --out nvram.bin [--no-freeplay]
 """
@@ -23,6 +27,8 @@ SIZE = 0x4000                       # la cola mide 8 sectores; el juego lee los 
 LANGS = {"ja": 0, "en": 1, "es": 2}
 CREDIT = ((0x120, 0x148), 0x28, 0x14)
 SYSTEM = ((0x240, 0x260), 0x20, 0x08)
+BUTTONS_OFF = 0x2038
+BUTTONS = bytes.fromhex("0300000004000100020002000000030001000400")   # dos copias de 10 B, tal como en la NVRAM de megavolt
 
 
 def _crc(rec, crc_off):
@@ -50,6 +56,7 @@ def build(lang="en", freeplay=True):
     buf = bytearray(base) + bytes(SIZE - len(base))
     _patch(buf, CREDIT, 0, 1 if freeplay else 0)
     _patch(buf, SYSTEM, 2, LANGS[lang])
+    buf[BUTTONS_OFF:BUTTONS_OFF + len(BUTTONS)] = BUTTONS
     return bytes(buf)
 
 

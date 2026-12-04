@@ -141,6 +141,7 @@ export function buildNvram(base, lang = "en", freeplay = true) {
   const buf = new Uint8Array(8 * SEC); buf.set(base);
   patchRecord(buf, [[0x120, 0x148], 0x28, 0x14], 0, freeplay ? 1 : 0);     // SXA_CREDIT_CONF: GAME MODE
   patchRecord(buf, [[0x240, 0x260], 0x20, 0x08], 2, LANGS[lang]);           // SXA_SYSTEM_SETTING: LANGUAGE
+  buf.set(hex("0300000004000100020002000000030001000400"), 0x2038);           // BUTTON SETTINGS de megavolt (ver nvram.py)
   return buf;
 }
 export const NVRAM_BASE_SHA = "3bfe4ce0d5caf7397c12e4029ee342837214a1836f3891718f9737024dd897fb";
