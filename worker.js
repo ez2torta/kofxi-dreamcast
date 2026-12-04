@@ -1,0 +1,57 @@
+// Worker: identifica, descifra y arma el disco fuera del hilo de la página. Nada sale del navegador.
+import { identify, decryptRom, buildGdi, ROMS } from "./core.js";
+import { zipEntries, crc32 } from "./zip.js";
+
+const dec = {};
+const sizes = new Set(ROMS.map((r) => r.size));
+const post = (type, data = {}) => postMessage({ type, ...data });
+
+async function consider(name, size, read) {
+  if (!sizes.has(size)) return;                     // ni 8 ni 32 MiB: no es del set
+  post("log", { key: "checking", arg: name });
+  const buf = await read();
+  const spec = await identify(buf);
+  if (!spec) { post("log", { key: "notMatch", arg: name }); return; }
+  if (dec[spec.name]) return;
+  post("rom", { name: spec.name, state: "decrypting" });
+  dec[spec.name] = await decryptRom(spec, buf);
+  post("rom", { name: spec.name, state: "ok" });
+}
+
+async function addFiles(files) {
+  for (const f of files) {
+    const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+    if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4) {
+      for (const e of await zipEntries(f)) await consider(f.name + " › " + e.name, e.size, () => e.read());
+    } else {
+      await consider(f.name, f.size, async () => new Uint8Array(await f.arrayBuffer()));
+    }
+  }
+  post("ready", { have: Object.keys(dec).length, total: ROMS.length });
+}
+
+async function build({ volume, lang, freeplay }) {
+  const get = async (p) => { const r = await fetch(new URL(p, import.meta.url)); if (!r.ok) throw new Error(p + ": HTTP " + r.status); return r; };
+  post("log", { key: "assembling" });
+  const [ipBin, loader, table, nvramBase] = await Promise.all([
+    get("assets/IP.BIN").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
+    get("assets/1ST_READ.BIN").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
+    get("assets/dc_conversion.json").then((r) => r.json()),
+    get("assets/nvram_unlocked.bin").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
+  ]);
+  const files = await buildGdi({ dec, ipBin, loader, table, nvramBase, lang, freeplay, volume });
+  post("log", { key: "checksum" });
+  for (const f of files) f.crc = crc32(f.parts);
+  const buffers = [...new Set(files.flatMap((f) => f.parts.map((p) => p.buffer)))];
+  for (const k of Object.keys(dec)) delete dec[k];  // los buffers pasan a la página
+  postMessage({ type: "done", files }, buffers);
+}
+
+onmessage = async ({ data }) => {
+  try {
+    if (data.type === "add") await addFiles(data.files);
+    else if (data.type === "build") await build(data);
+  } catch (e) {
+    post("error", { message: String(e && e.message || e) });
+  }
+};

@@ -1,0 +1,225 @@
+// Núcleo del builder web: mismo resultado que `make dc-gdi` con TEMPLATES=generated y DC_DRIVER=megavolt.
+// Sin dependencias ni DOM: corre en el navegador (worker) y en Node (pruebas). Todo trabaja sobre Uint8Array.
+// Fuentes de referencia: src/aw_crypto.py, src/kofxi_tool.py, dreamcast/gdi-from-rom/{roms,dc_conversion,gen_templates,assemble}.py,
+// dreamcast/loader/make_gdi.py. Si cambia alguno, cambia esto y vuelve a correr web/test_core.mjs.
+
+// ---- ROM (src/kofxi_tool.py) ----
+export const KEY = 0xd3;
+export const ROMS = [
+  ["ax3201p01.fmem1", 0x00000000, 0x0800000, "4131ec97f94f5311f40888342436b8aec59ee98e9359d971cf0f8a4a2543db39", "6374d8cf90ff81c6c93475b1a24a27fa1e1be6460ba21337bd4f182de5cc9657"],
+  ["ax3201m01.mrom1", 0x02000000, 0x2000000, "2dffe80f337b51ddc1e7fde402e05415a4f840f1ccf785a293fbb176edcc0c59", "b01f6c9aa008857e8ec61d3946e3381f6d061d76f5981b202daff834f531abbc"],
+  ["ax3202m01.mrom2", 0x04000000, 0x2000000, "85c262d9d531f54c8bbd9b22057c0e3cd1a3911ad6b60546021be154344d0f53", "e35fa0be1be86bae932d8c97e035e27b9940dd9e7305284666e167d1f1ad7abd"],
+  ["ax3203m01.mrom3", 0x06000000, 0x2000000, "cc3547f1001f87858069ccf4f37ec1909feaf5d29cdc6d645fec57250253120a", "a757f2673f36da7ee1b5a9ab5437d4e998b6b4108811df5f7cf958bd29a11696"],
+  ["ax3204m01.mrom4", 0x0a000000, 0x2000000, "9359c6af59ae5b0bbecc0d63f37934baa9d1eb29c4cd59792809c571708477b8", "0e0d7dd02d1582faf277f9446197b9f748145aec3f783d061d3d65a4e41dc03f"],
+  ["ax3205m01.mrom5", 0x0c000000, 0x2000000, "e7c6289c9c0f19dc31479b97a023eb6f2ab51b8201dbb81d619ee64ca4dd8749", "aea526fb086e863674908e6a2cc16d61b537f71395f8203ebd5ef210584b698e"],
+  ["ax3206m01.mrom6", 0x0e000000, 0x2000000, "dcef894f4de4728bcda786a28af72326d3b619cb804e9643bae055f92a091862", "8564eefe87826b31fb5c683daeadca9664f356e9ea21bfd3c2cec34d026d7497"],
+  ["ax3207m01.mrom7", 0x12000000, 0x2000000, "9fdb926d069b7d13b1e82a3e0ea1a11a2000a65c4bb0b2792f3c4e65444be702", "12f4d36453fb73acb80bdc9dedf8a7bdb113ec449c8605d50c786ed09e1e1f92"],
+].map(([name, offset, size, sha256, decSha256]) => ({ name, offset, size, sha256, decSha256 }));
+export const FMEM = "ax3201p01.fmem1";
+
+export async function sha256(buf) {
+  const d = await globalThis.crypto.subtle.digest("SHA-256", buf);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---- Descifrado (src/aw_crypto.py) ----
+const PERM = [
+  [14, 1, 11, 15, 7, 3, 8, 13, 0, 4, 2, 12, 6, 10, 5, 9],
+  [8, 10, 1, 3, 7, 4, 11, 2, 5, 15, 6, 0, 12, 13, 9, 14],
+  [4, 5, 9, 6, 1, 13, 7, 11, 10, 0, 14, 12, 8, 15, 2, 3],
+  [12, 7, 11, 2, 0, 5, 15, 6, 1, 8, 14, 4, 9, 13, 3, 10],
+];
+const SBOXES = [
+  [[11,8,6,25,2,7,23,28,5,10,21,20,1,26,17,19,14,27,22,30,15,4,9,24,31,3,16,12,0,18,29,13], [13,5,9,6,4,2,11,10,12,0,8,1,3,14,15,7], [1,13,11,3,8,7,9,10,12,15,4,14,0,5,6,2], [3,0,5,6,2,4,1,7]],
+  [[9,15,28,7,13,24,2,23,21,1,22,16,18,8,17,31,27,6,30,12,4,20,5,19,0,25,3,29,10,14,11,26], [5,2,13,11,8,6,12,1,4,3,0,10,14,15,7,9], [11,6,10,0,12,1,8,14,2,9,13,3,7,4,15,5], [1,5,6,2,4,7,3,0]],
+  [[17,25,29,27,5,11,10,21,2,8,13,0,30,3,14,16,22,1,7,15,31,18,4,20,9,19,26,24,23,28,12,6], [15,3,2,11,7,14,6,12,1,13,0,8,9,4,10,5], [6,12,5,7,4,8,2,3,1,14,13,11,9,10,0,15], [5,1,0,3,4,6,2,7]],
+  [[7,21,9,20,10,28,31,11,16,15,14,30,27,23,5,25,0,22,24,2,6,17,3,18,4,12,13,19,26,1,29,8], [10,6,5,1,13,0,9,2,15,14,7,11,8,3,12,4], [8,6,15,13,2,7,1,3,11,0,14,10,4,5,12,9], [6,5,4,1,0,2,3,7]],
+];
+const XOR = [0x0000, 0x0000, 0x97cf, 0x4be3, 0x2255, 0x8dd6, 0x0000, 0xc6a2, 0xa1e8, 0xb3bf, 0x3b1a, 0x547a, 0x0000, 0x935f, 0x0000, 0x0000];
+const ADDR_SWAP = [13, 5, 2, 14, 10, 9, 4, 15, 11, 6, 1, 12, 8, 7, 3, 0];
+const bitswap16 = (v, vec) => { let r = 0; for (let i = 0; i < 16; i++) r |= ((v >> vec[i]) & 1) << (15 - i); return r; };
+
+function tables(key) {
+  const pbox = PERM[key >> 6], [S0, S1, S2, S3] = SBOXES[(key >> 4) & 3], xv = XOR[key & 15];
+  const textVec = pbox.map((_, i) => pbox[15 - i]);
+  const text = new Uint16Array(65536), addr = new Uint16Array(65536), sbox = new Uint16Array(65536);
+  for (let v = 0; v < 65536; v++) {
+    text[v] = bitswap16(v, textVec);
+    addr[v] = bitswap16(v, ADDR_SWAP);
+    sbox[v] = ((S3[v >> 13] << 13) | (S2[(v >> 9) & 15] << 9) | (S1[(v >> 5) & 15] << 5) | S0[v & 31]) ^ xv;   // las 4 S-box en una sola tabla
+  }
+  return { text, addr, sbox };
+}
+let T = null;
+
+/** Descifra palabras de 16 bits little-endian; `byteOffset` = posición del archivo en el espacio de la placa. */
+export function decrypt(enc, byteOffset, key = KEY) {
+  T ??= tables(key);
+  const n = enc.length >> 1, out = new Uint8Array(n * 2);
+  const base = byteOffset >>> 1, { text, addr, sbox } = T;
+  for (let i = 0, j = 0; i < n; i++, j += 2) {
+    const p = sbox[text[enc[j] | (enc[j + 1] << 8)] ^ addr[(base + i) & 0xffff]];
+    out[j] = p; out[j + 1] = p >> 8;
+  }
+  return out;
+}
+
+// ---- Conversión AW -> DC de megavolt (dreamcast/gdi-from-rom/dc_conversion.py) ----
+const LOAD_BASE = 0x8c010000;
+const hex = (s) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
+const eq = (a, o, b) => { for (let i = 0; i < b.length; i++) if (a[o + i] !== b[i]) return false; return true; };
+
+export async function buildTrack04(fmemDec, table) {
+  if ((await sha256(fmemDec)) !== table.fmem1_dec_sha256) throw new Error("fmem1 descifrado distinto del esperado: otra revisión de la ROM");
+  const img = new Uint8Array(table.track04_len);
+  img.set(fmemDec.subarray(table.fmem_skip, table.fmem_skip + table.payload));
+  const zones = table.zones.map((z) => ({ o: parseInt(z.addr, 16) - LOAD_BASE, aw: hex(z.aw), dc: hex(z.dc), addr: z.addr }));
+  for (const z of zones) if (!eq(img, z.o, z.aw)) throw new Error("zona " + z.addr + ": bytes AW inesperados");
+  for (const z of zones) img.set(z.dc, z.o);
+  if ((await sha256(img)) !== table.track04_sha256) throw new Error("el track04 generado no coincide con el SHA-256 de referencia");
+  return img;
+}
+
+// ---- Plantillas generadas (dreamcast/gdi-from-rom/gen_templates.py) ----
+const SEC = 2048;
+const DONOR_VOL = "KOFXI-BASE";
+export const GDI = "4\n1 0 4 2048 track01.iso 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n4 450000 4 2048 track04.iso 0\n";
+const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+const ljust = (s, n) => ascii(s.padEnd(n, " "));
+function both16(v) { return [v & 255, v >> 8, v >> 8, v & 255]; }
+function both32(v) { const le = [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24]; return [...le, ...le.slice().reverse()]; }
+function u32le(a, o, v) { new DataView(a.buffer, a.byteOffset).setUint32(o, v, true); }
+function u32be(a, o, v) { new DataView(a.buffer, a.byteOffset).setUint32(o, v, false); }
+function record(name, lba, length, isDir) {
+  let n = 33 + name.length; n += n & 1;
+  const r = new Uint8Array(n);
+  r[0] = n; r.set(both32(lba), 2); r.set(both32(length), 10); r[25] = isDir ? 2 : 0;
+  r.set(both16(1), 28); r[32] = name.length; r.set(name, 33);
+  return r;
+}
+function iso(baseLba, sectors, files) {
+  const img = new Uint8Array(sectors * SEC), root = baseLba + 20;
+  const p = img.subarray(16 * SEC, 17 * SEC);
+  p.set(ascii("\x01CD001\x01"));
+  p.set(ljust("SEGA SEGAKATANA", 32), 8); p.set(ljust(DONOR_VOL, 32), 40);
+  p.set(both32(sectors), 80); p.set(both16(1), 120); p.set(both16(1), 124); p.set(both16(SEC), 128);
+  p.set(both32(10), 132); u32le(p, 140, baseLba + 18); u32be(p, 148, baseLba + 19);
+  p.set(record([0], root, SEC, true), 156); p.fill(0x20, 190, 813); p[881] = 1;
+  img.set(ascii("\xffCD001\x01"), 17 * SEC);
+  for (const [s, le] of [[18, true], [19, false]]) {      // tablas de rutas: struct.pack("<BBIHBB") y (">BBIHBB")
+    const v = new DataView(img.buffer, s * SEC, 10);
+    v.setUint8(0, 1); v.setUint32(2, root, le); v.setUint16(6, 1, le);
+  }
+  let o = 20 * SEC;
+  for (const r of [record([0], root, SEC, true), record([1], root, SEC, true), ...files.map(([n, l, s]) => record(ascii(n), l, s, false))]) { img.set(r, o); o += r.length; }
+  return img;
+}
+
+/** Reemplaza todas las apariciones (sin solaparse) de `from` por `to`, mismo largo. Python: bytes.replace. */
+function replaceAll(buf, from, to) {
+  let n = 0;
+  for (let i = 0; i <= buf.length - from.length; i++) if (buf[i] === from[0] && eq(buf, i, from)) { buf.set(to, i); i += from.length - 1; n++; }
+  return n;
+}
+
+// ---- NVRAM inicial (dreamcast/gdi-from-rom/nvram.py) ----
+export const LANGS = { ja: 0, en: 1, es: 2 };
+const CRC_T = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+function crc32(b) { let c = -1; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
+function recCrc(buf, s, size, off) { const r = buf.slice(s, s + size); r.fill(0, off, off + 4); return crc32(r); }
+function patchRecord(buf, [starts, size, off], byte, value) {
+  const v = new DataView(buf.buffer);
+  for (const s of starts) {
+    if (v.getUint32(s + off, true) !== recCrc(buf, s, size, off)) throw new Error("NVRAM base: registro en 0x" + s.toString(16) + " con CRC inválido");
+    buf[s + byte] = value;
+    v.setUint32(s + off, recCrc(buf, s, size, off), true);
+  }
+}
+/** Cola de track03: save desbloqueado + free play + idioma, con los CRC32 de cada registro recalculados. */
+export function buildNvram(base, lang = "en", freeplay = true) {
+  if (!(lang in LANGS)) throw new Error("idioma desconocido: " + lang);
+  const buf = new Uint8Array(8 * SEC); buf.set(base);
+  patchRecord(buf, [[0x120, 0x148], 0x28, 0x14], 0, freeplay ? 1 : 0);     // SXA_CREDIT_CONF: GAME MODE
+  patchRecord(buf, [[0x240, 0x260], 0x20, 0x08], 2, LANGS[lang]);           // SXA_SYSTEM_SETTING: LANGUAGE
+  setGamePage(buf, 2, [0x2038, 0x2042], hex("03000000040001000200"));     // BUTTON SETTINGS 3,0,4,1,2 como en el port de megavolt
+  return buf;
+}
+/** Página de ajustes del juego: dos copias y sus CRC32 en las cabeceras de respaldo (0x20 y 0x80) que la tienen activa (ver nvram.py). */
+function setGamePage(buf, id, offs, data) {
+  const v = new DataView(buf.buffer);
+  for (const o of offs) buf.set(data, o);
+  let done = 0;
+  for (const h of [0x20, 0x80]) {
+    if (v.getUint32(h, true) !== 0x01234567 || v.getUint32(h + 0x44, true) !== crc32(buf.subarray(h, h + 0x44)))
+      throw new Error("NVRAM base: cabecera de respaldo en 0x" + h.toString(16) + " inválida");
+    if (!buf[h + 5 + id]) continue;
+    offs.forEach((o, k) => v.setUint32(h + 0x0C + 8 * id + 4 * k, crc32(buf.subarray(o, o + data.length)), true));
+    v.setUint32(h + 0x44, crc32(buf.subarray(h, h + 0x44)), true);
+    done++;
+  }
+  if (!done) throw new Error("NVRAM base: ninguna cabecera tiene activa la página " + id);
+}
+export const NVRAM_BASE_SHA = "3bfe4ce0d5caf7397c12e4029ee342837214a1836f3891718f9737024dd897fb";
+
+// ---- Disco final (assemble.py + make_gdi.py) ----
+const LOADER_SECTORS = 256, PAD_SECTORS = 64, T3_BASE = 45000;
+
+function set1stReadLen(t3, length) {
+  const v = new DataView(t3.buffer, t3.byteOffset), pvd = 16 * SEC;
+  const rootExt = v.getUint32(pvd + 158, true), rootLen = v.getUint32(pvd + 166, true), base = (rootExt - T3_BASE) * SEC;
+  for (let i = 0; i < rootLen && t3[base + i];) {
+    const n = t3[base + i], name = String.fromCharCode(...t3.subarray(base + i + 33, base + i + 33 + t3[base + i + 32]));
+    if (name === "1ST_READ.BIN;1") {
+      if (v.getUint32(base + i + 2, true) !== 450000) throw new Error("1ST_READ.BIN fuera del LBA 450000");
+      v.setUint32(base + i + 10, length, true); v.setUint32(base + i + 14, length, false);
+      return;
+    }
+    i += n;
+  }
+  throw new Error("no se encontró 1ST_READ.BIN en track03");
+}
+
+/**
+ * Arma el GDI. `dec` = {nombre: Uint8Array descifrado y verificado}; `ipBin` (32 KiB, makeip de KOS), `loader` (1ST_READ.BIN), `table` (dc_conversion.json),
+ * `nvramBase` (nvram_unlocked.bin), `lang` (en/es/ja), `freeplay`.
+ * Devuelve [{name, parts: Uint8Array[], size}] en el orden del .gdi; track03 se entrega por partes para no copiar 224 MiB.
+ */
+export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "en", freeplay = true, volume = "KOF XI" }) {
+  if ((await sha256(nvramBase)) !== NVRAM_BASE_SHA) throw new Error("nvram_unlocked.bin distinto del esperado");
+  if (ipBin.length !== 16 * SEC) throw new Error("IP.BIN de " + ipBin.length + " B");
+  if (loader.length > LOADER_SECTORS * SEC) throw new Error("el loader no cabe en " + LOADER_SECTORS + " sectores");
+  const game = await buildTrack04(dec[FMEM], table);
+  const head = iso(45000, 300, [["1ST_READ.BIN;1", 450000, 1189920]]); head.set(ipBin);
+  const t1 = iso(0, 300, []);
+  const donor = ascii(DONOR_VOL), vol = ljust(volume, donor.length).subarray(0, donor.length);
+  replaceAll(head, donor, vol); replaceAll(t1, donor, vol);
+  set1stReadLen(head, loader.length);
+  const tail = buildNvram(nvramBase, lang, freeplay);
+  const t4 = new Uint8Array(LOADER_SECTORS * SEC + game.length + PAD_SECTORS * SEC);
+  t4.set(loader); t4.set(game, LOADER_SECTORS * SEC);
+  const mroms = ROMS.filter((r) => r.name !== FMEM).map((r) => dec[r.name]);
+  const files = [
+    { name: "disc.gdi", parts: [ascii(GDI)] },
+    { name: "track01.iso", parts: [t1] },
+    { name: "track02.raw", parts: [new Uint8Array(526 * 2352)] },
+    { name: "track03.iso", parts: [head, ...mroms, tail] },
+    { name: "track04.iso", parts: [t4] },
+  ];
+  for (const f of files) f.size = f.parts.reduce((s, p) => s + p.length, 0);
+  return files;
+}
+
+/** Identifica una ROM cifrada por tamaño y SHA-256 (el nombre del archivo no importa). Devuelve su ficha o null. */
+export async function identify(buf) {
+  const c = ROMS.filter((r) => r.size === buf.length);
+  if (!c.length) return null;
+  const h = await sha256(buf);
+  return c.find((r) => r.sha256 === h) ?? null;
+}
+
+/** Descifra una ROM ya identificada y comprueba el SHA-256 del resultado. */
+export async function decryptRom(spec, enc) {
+  const d = decrypt(enc, spec.offset);
+  if ((await sha256(d)) !== spec.decSha256) throw new Error(spec.name + ": el resultado descifrado no coincide con el SHA-256 esperado");
+  return d;
+}
