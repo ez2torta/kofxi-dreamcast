@@ -1,0 +1,26 @@
+# Publica el builder web (solo estáticos) en la rama gh-pages, que sirve GitHub Pages.
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "dreamcast/gdi-from-rom/dc_conversion.json", "Makefile", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make web-site
+      - name: Publicar en gh-pages
+        run: |
+          cd build/site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "sitio desde ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages

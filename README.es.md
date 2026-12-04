@@ -9,6 +9,10 @@ elegir layouts de botones y cheats antes de empezar. No incluye ROM, imágenes d
 > Dreamcast que se usa aquí es suya, incluida sin cambios y con crédito. Este proyecto rearma ese port desde las ROM y le
 > agrega un loader. Ver [NOTICE.md](NOTICE.md).
 
+## Builder web
+**Sin instalar nada:** https://ez2torta.github.io/kofxi-dreamcast/ — suelta tus ROM (o el `.zip` del set) y descarga el GDI.
+Todo corre en tu navegador; las ROM no se suben. Produce el mismo disco que `make dc-gdi` (ver [web/](web/README.md)).
+
 ## Estado
 - Loader con layouts: arranca en Flycast y, sin menú, en una consola real con GDEMU (un crédito jugado). El menú completo y
   los cheats no tienen validación en consola todavía.
@@ -53,6 +57,7 @@ make dc-gdi                                 # ahora usa TEMPLATES=reference
 | [`dreamcast/button-layer/`](dreamcast/button-layer/README.md) | remapeo de botones |
 | [`dreamcast/gdi-from-rom/`](dreamcast/gdi-from-rom/README.md) | ROM de Atomiswave a GDI base |
 | `dreamcast/audio-mapeo/` | mapeo de la música de PS2 |
+| [`web/`](web/README.md) | builder web estático (GitHub Pages) |
 | `src/` | cifrado y sistema de archivos de las ROM |
 | `docs/` | planes e informes fechados; son históricos y pueden citar archivos que no están aquí |
 

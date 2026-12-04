@@ -9,6 +9,11 @@ pick button layouts and cheats before the game starts. No ROMs, disc images, BIO
 > conversion of the game program used here is his, included unmodified and credited. This project rebuilds that port
 > from the ROMs and adds a loader on top. See [NOTICE.md](NOTICE.md).
 
+## Web builder
+**No toolchain needed:** https://ez2torta.github.io/kofxi-dreamcast/ — drop your ROMs (or the set's `.zip`) and download
+the GDI. Everything runs in your browser; the ROMs are never uploaded. It produces the same disc as `make dc-gdi`
+(see [web/](web/README.md)).
+
 ## Status
 - Loader with button layouts: boots in Flycast and, without the menu, on a real console with GDEMU (one credit played).
   The full menu and cheats have not been validated on hardware yet.
@@ -55,6 +60,7 @@ make dc-gdi                            # now uses TEMPLATES=reference
 | [`dreamcast/button-layer/`](dreamcast/button-layer/README.md) | button remapping |
 | [`dreamcast/gdi-from-rom/`](dreamcast/gdi-from-rom/README.md) | Atomiswave ROMs → base GDI |
 | `dreamcast/audio-mapeo/` | PS2 music mapping |
+| [`web/`](web/README.md) | static web builder (GitHub Pages) |
 | `src/` | ROM decryption and filesystem |
 | `docs/` | plans and dated reports (Spanish); they are historical and may mention files that are not here |
 

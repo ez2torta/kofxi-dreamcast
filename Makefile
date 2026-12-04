@@ -12,7 +12,7 @@ FMEM1 = build/gdi-from-rom/cache/ax3201p01.fmem1.dec
 # Ejecuta el comando con el entorno de KOS cargado, si existe (sh-elf para el driver propio y sus pruebas)
 KOSENV = bash -c '[ -f tools/kos/environ.sh ] && source tools/kos/environ.sh >/dev/null 2>&1; exec "$$@"' kos
 
-.PHONY: help dc-roms dc-conversion dc-templates dc-loader dc-gdi dc-test clean need-ref
+.PHONY: help dc-roms dc-conversion dc-templates dc-loader dc-gdi dc-test web-site web-test web-assets clean need-ref
 
 help:
 	@echo "make dc-roms                      descifra y verifica las ROM de $(ROM_DIR)/"
@@ -21,6 +21,9 @@ help:
 	@echo "make dc-gdi                       arma el disco en $(DC_OUT) (plantillas: $(TEMPLATES))"
 	@echo "make dc-loader                    compila solo el loader"
 	@echo "make dc-test                      pruebas en el PC; omiten lo que falte"
+	@echo "make web-site                     builder web estático en build/site"
+	@echo "make web-test [WEB_REF=<GDI>]     núcleo web contra las ROM (y contra un GDI de Python)"
+	@echo "make web-assets                   regenera web/assets (loader sin portada ni Mad Gear, IP.BIN)"
 
 need-ref:
 	@test -n "$(REF)" || { echo "falta REF=<carpeta del GDI de referencia>"; exit 1; }
@@ -58,6 +61,23 @@ dc-test:
 	$(PYTHON) -I $(G)/test_gdrom_bench.py
 	$(KOSENV) $(PYTHON) -I $(G)/test_own_driver.py
 	$(PYTHON) -I $(G)/test_music_pack.py
+
+# Builder web: solo estáticos. web/assets trae el loader compilado y el IP.BIN; dc_conversion.json se copia al armar el sitio.
+SITE ?= build/site
+web-site:
+	rm -rf $(SITE) && mkdir -p $(SITE)/assets
+	cp web/index.html web/style.css web/app.js web/worker.js web/core.js web/zip.js $(SITE)/
+	cp web/assets/IP.BIN web/assets/1ST_READ.BIN $(G)/dc_conversion.json $(SITE)/assets/
+	touch $(SITE)/.nojekyll
+
+web-test:
+	node web/test_core.mjs "$(ROM_DIR)" $(WEB_REF)
+
+web-assets:
+	test ! -e dreamcast/loader/assets/cover_src.jpg && test ! -e dreamcast/loader/madgear_data.h || { echo "quita la portada y madgear_data.h: el loader web va sin ellos"; exit 1; }
+	bash -c 'source tools/kos/environ.sh >/dev/null 2>&1 && make -C dreamcast/loader clean all'
+	cp dreamcast/loader/build/1ST_READ.BIN web/assets/
+	tools/kos/utils/makeip/makeip -f -g "KING OF FIGHTERS XI" -c HOMEBREW -i GD-ROM1/1 -p 0619810 -d 20261201 web/assets/IP.BIN >/dev/null
 
 clean:
 	rm -rf build dreamcast/loader/build dreamcast/loader/*.o dreamcast/loader/loader.elf dreamcast/loader/layer_data.h

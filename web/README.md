@@ -1,0 +1,25 @@
+# Builder web
+
+Página estática que hace en el navegador lo mismo que `make dc-gdi` con plantillas generadas y el driver de megavolt:
+identifica las ROM por tamaño y SHA-256 (sueltas o dentro de un `.zip`), las descifra en un worker, aplica la conversión,
+arma el disco y lo entrega como carpeta (File System Access API, navegadores Chromium) o como `.zip` sin compresión.
+Las ROM no salen del navegador. Publicada en https://ez2torta.github.io/kofxi-dreamcast/.
+
+| Archivo | Qué es | Equivale a |
+|---|---|---|
+| `core.js` | descifrado, conversión, plantillas y disco final | `aw_crypto.py`, `roms.py`, `dc_conversion.py`, `gen_templates.py`, `assemble.py`, `make_gdi.py` |
+| `zip.js` | leer el `.zip` del set y escribir el de salida | — |
+| `worker.js`, `app.js`, `index.html`, `style.css` | página (inglés y español) | — |
+| `assets/1ST_READ.BIN` | loader compilado con KOS `705c8629`, **sin portada ni Mad Gear** | `make dc-loader` |
+| `assets/IP.BIN` | `makeip` de KOS con los mismos campos que `gen_templates.py` | — |
+| `test_core.mjs` | prueba en Node contra las ROM y un GDI de Python | — |
+
+```sh
+make web-test                                   # ROM de roms/: descifrado y track04
+make web-test WEB_REF=build/gdi-kofxi           # además, los 5 archivos iguales al GDI de Python (mismo loader)
+make web-site && python3 -m http.server -d build/site 8000
+make web-assets                                 # si cambia el loader: recompila y copia; vuelve a correr web-test
+```
+
+Al cambiar el pipeline de Python hay que cambiar `core.js` igual: la prueba exige los mismos bytes.
+El workflow `.github/workflows/pages.yml` publica `build/site` en la rama `gh-pages` en cada push a `main` que toque la web.

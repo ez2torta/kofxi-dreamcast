@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOF XI Dreamcast GDI builder</title>
+<meta name="description" content="Build a Dreamcast GDI of The King of Fighters XI from your own Atomiswave ROMs, entirely in your browser.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="top">
+      <h1>KOF XI <span>Dreamcast GDI builder</span></h1>
+      <div class="lang"><button data-lang="en">EN</button><button data-lang="es">ES</button></div>
+    </div>
+    <p data-i18n="intro"></p>
+    <p class="private" data-i18n="private"></p>
+  </header>
+
+  <section class="credit">
+    <p data-i18n="credit"></p>
+  </section>
+
+  <section>
+    <h2 data-i18n="step1"></h2>
+    <label id="drop" class="drop" tabindex="0">
+      <input id="files" type="file" multiple hidden>
+      <strong data-i18n="drop"></strong>
+      <small data-i18n="dropHint"></small>
+    </label>
+    <ul id="roms" class="roms"></ul>
+  </section>
+
+  <section>
+    <h2 data-i18n="step2"></h2>
+    <p class="warn" data-i18n="untested"></p>
+    <button id="build" class="primary" disabled data-i18n="build"></button>
+    <div id="out" class="out" hidden>
+      <p data-i18n="doneText"></p>
+      <button id="saveDir" class="primary" data-i18n="saveDir"></button>
+      <button id="saveZip" data-i18n="saveZip"></button>
+      <p class="small" data-i18n="howto"></p>
+    </div>
+    <pre id="log" class="log" aria-live="polite"></pre>
+  </section>
+
+  <footer>
+    <p data-i18n="footer"></p>
+  </footer>
+</main>
+</body>
+</html>
