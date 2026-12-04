@@ -1,0 +1,185 @@
+diff -u -r a/dreamcast/loader/Makefile b/dreamcast/loader/Makefile
+--- a/dreamcast/loader/Makefile	2026-11-23 04:51:17.980268261 +0000
++++ b/dreamcast/loader/Makefile	2026-11-23 04:51:17.988395117 +0000
+@@ -5,7 +5,7 @@
+ TARGET = loader.elf
+ OBJS = main.o handoff.o cover.o
+ CFLAGS += $(if $(LOADER_MENU),-DLOADER_MENU=$(LOADER_MENU),)
+-CFLAGS += $(if $(LOADER_STAGE),-DLOADER_STAGE=$(LOADER_STAGE),)
++CFLAGS += $(if $(LOADER_STAGE),-DLOADER_STAGE=$(LOADER_STAGE),) $(if $(LOADER_QUIET),-DLOADER_QUIET=$(LOADER_QUIET),) $(if $(LOADER_NOPVR),-DLOADER_NOPVR=$(LOADER_NOPVR),) $(if $(LOADER_RD_CHUNK),-DLOADER_RD_CHUNK=$(LOADER_RD_CHUNK),) $(if $(LOADER_RD_SECTORS),-DLOADER_RD_SECTORS=$(LOADER_RD_SECTORS),)
+ .DEFAULT_GOAL := all
+ all: build/1ST_READ.BIN
+ include $(KOS_BASE)/Makefile.rules
+diff -u -r a/dreamcast/loader/main.c b/dreamcast/loader/main.c
+--- a/dreamcast/loader/main.c	2026-11-23 04:51:17.980398027 +0000
++++ b/dreamcast/loader/main.c	2026-11-23 04:51:18.018109500 +0000
+@@ -19,9 +19,17 @@
+ #ifndef LOADER_STAGE
+ #define LOADER_STAGE 0          /* diagnóstico: 1 = para tras iniciar KOS, 2 = tras leer el juego del GD, 3 = tras parchear; 0 = completo */
+ #endif
+-#ifndef GAME_READ_SECTORS
+-#define GAME_READ_SECTORS 640u  /* se leen 640 sectores: el juego (582) + 58 de relleno. Leer los últimos sectores del track
+-                                   devuelve basura en la consola real (GDEMU) sin dar error; make_gdi.py añade 64 de ceros */
++#ifndef LOADER_RD_CHUNK
++#define LOADER_RD_CHUNK 64      /* sectores por llamada a cdrom_read_sectors */
++#endif
++#ifndef LOADER_RD_SECTORS
++#define LOADER_RD_SECTORS 640u  /* se leen 640 sectores: el juego (582) + 58 de relleno. Leer justo hasta el final del track devuelve basura en la consola real (GDEMU); ver make_gdi.py --pad-sectors */
++#endif
++#ifndef LOADER_NOPVR
++#define LOADER_NOPVR 0          /* 1: no toca el reset de TA/PVR ni los flags ASIC antes del salto (diagnóstico) */
++#endif
++#ifndef LOADER_QUIET
++#define LOADER_QUIET 0          /* 1: antes del salto apaga lo que KOS deja activo (DMA maple, máscaras ASIC, timers, ARM del AICA) */
+ #endif
+ #ifndef GAME_LBA
+ #define GAME_LBA 450256u        /* LBA del .gdi: track04 = loader (256 sectores) + juego; ver make_gdi.py */
+@@ -199,6 +207,75 @@
+     for (;;) thd_sleep(1000);
+ }
+ 
++#if LOADER_STAGE == 4
++#include "diag_truth.h"
++/* Diagnóstico: en vez de saltar al juego, salta a este stub (copiado a RAM alta). Por cada bloque de 64 KB de la imagen
++   ya copiada a 0x8c010000 compara su suma con la que hizo el loader sobre el origen. Dibuja una franja por bloque:
++   mitad izquierda = leído por la caché (P1), mitad derecha = leído sin caché (P2). Verde = coincide, rojo = no. */
++#define DIAG_SUM_ADDR   0xaca00200u
++#define DIAG_SUM2_ADDR  0xaca00400u
++#define DIAG_BLK_WORDS  16384u
++#define DIAG_NBLK       ((LAYER_PAYLOAD_LEN / 4 + DIAG_BLK_WORDS - 1) / DIAG_BLK_WORDS)
++#define DIAG_STUB_ADDR  0x8ca02000u
++#define DIAG_STUB_COPY  4096
++/* Dígito hexadecimal de 7 segmentos (sin llamadas: el stub se copia a otra dirección). */
++static inline __attribute__((always_inline)) void diag_digit(volatile uint16 *v, uint32 x, uint32 y, uint32 d) {
++    uint32 w = (d >> 2) == 0 ? 0x4f5b063fu : (d >> 2) == 1 ? 0x077d6d66u : (d >> 2) == 2 ? 0x7c776f7fu : 0x71795e39u;
++    uint32 m = (w >> ((d & 3) * 8)) & 0x7f;
++    /* Sin switch ni tablas: el compilador las deja en .rodata, que el handoff sobrescribe con el juego. */
++#define DSEG(bit, X0, Y0, X1, Y1) \
++    if (m & (1u << (bit))) for (uint32 yy = (Y0); yy < (Y1); yy++) for (uint32 xx = (X0); xx < (X1); xx++) v[(y + yy) * 640 + x + xx] = 0xffff;
++    DSEG(0, 2, 0, 13, 3)
++    DSEG(1, 13, 2, 16, 13)
++    DSEG(2, 13, 15, 16, 26)
++    DSEG(3, 2, 25, 13, 28)
++    DSEG(4, 0, 15, 3, 26)
++    DSEG(5, 0, 2, 3, 13)
++    DSEG(6, 2, 12, 13, 15)
++#undef DSEG
++}
++static inline __attribute__((always_inline)) void diag_hex(volatile uint16 *v, uint32 x, uint32 y, uint32 val) {
++    for (int k = 0; k < 8; k++) diag_digit(v, x + k * 20, y, (val >> (28 - 4 * k)) & 15);
++}
++/* Por cada bloque de 64 KB de la imagen ya copiada a 0x8c010000 compara su suma con la del loader sobre el origen.
++   Franja por bloque: mitad izquierda = leído por caché (P1), derecha = sin caché (P2). Verde = coincide, rojo = no.
++   A la derecha, en hex: dirección de la primera palabra distinta, lo leído sin caché, lo esperado, lo leído por caché y cuántas difieren. */
++static void __attribute__((noinline, used)) diag_stub(void) {
++    volatile uint16 *v = (volatile uint16 *)0xa5000000u;
++    uint32 last_s1 = 0, last_s2 = 0, last_want = 0, last_n = 0;
++    for (int i = 0; i < 640 * 480; i++) v[i] = 0;
++    for (uint32 b = 0; b < DIAG_NBLK; b++) {
++        uint32 n = LAYER_PAYLOAD_LEN / 4 - b * DIAG_BLK_WORDS;
++        if (n > DIAG_BLK_WORDS) n = DIAG_BLK_WORDS;
++        volatile uint32 *p1 = (volatile uint32 *)(0x8c010000u + b * DIAG_BLK_WORDS * 4);
++        volatile uint32 *p2 = (volatile uint32 *)(0xac010000u + b * DIAG_BLK_WORDS * 4);
++        uint32 s1 = 0, s2 = 0;
++        for (uint32 i = 0; i < n; i++) { s1 += p1[i]; s2 += p2[i]; }
++        uint32 want = ((volatile uint32 *)DIAG_SUM_ADDR)[b];
++        if (b == DIAG_NBLK - 1) { last_s1 = s1; last_s2 = s2; last_want = want; last_n = n; }
++        uint16 c1 = s1 == want ? 0x07e0 : 0xf800, c2 = s2 == want ? 0x07e0 : 0xf800;
++        for (uint32 y = b * 24; y < b * 24 + 20; y++)
++            for (uint32 x = 0; x < 300; x++) v[y * 640 + x] = x < 150 ? c1 : c2;
++    }
++    volatile uint32 *d2 = (volatile uint32 *)0xac010000u, *src = (volatile uint32 *)P2ADDR(STAGING_ADDR);
++    uint32 first = 0xffffffffu, cnt = 0;
++    for (uint32 i = 0; i < LAYER_PAYLOAD_LEN / 4; i++)
++        if (d2[i] != src[i]) { if (first == 0xffffffffu) first = i; cnt++; }
++    /* qué hay en los sitios del parche: destino (sin caché) y origen/staging */
++    volatile uint32 *D = (volatile uint32 *)0xac010000u, *S = (volatile uint32 *)P2ADDR(STAGING_ADDR);
++    uint32 o1 = (0x8c021190u - 0x8c010000u) / 4, o2 = (0x8c021194u - 0x8c010000u) / 4, o3 = (0x8c0211d8u - 0x8c010000u) / 4,
++           o4 = (0x8c03e560u - 0x8c010000u) / 4;
++    diag_hex(v, 330, 10,  *(volatile uint32 *)0xaca00600u);  /* 1: valor devuelto por apply_layer (0 = aplicado, FFFFFFFF = rechazado) */
++    diag_hex(v, 330, 60,  D[o1]);   /* 2: destino 0x8C021190 (parcheado 412BD111, original 201BD111) */
++    diag_hex(v, 330, 110, D[o2]);   /* 3: destino 0x8C021194 (parcheado 84230009, original 84232F02) */
++    diag_hex(v, 330, 160, D[o3]);   /* 4: destino 0x8C0211D8, el literal (parcheado 8C03E560, original FFFF0000) */
++    diag_hex(v, 330, 210, S[o3]);   /* 5: lo mismo en el origen, antes del handoff */
++    diag_hex(v, 330, 260, D[o4]);   /* 6: destino 0x8C03E560, inicio del stub (0 = sin stub) */
++    diag_hex(v, 330, 310, *(volatile uint32 *)0xaca00604u);   /* 7: literal del gancho leído por P2 justo después de aplicar (8C03E560 si se escribió) */
++    for (;;) ;
++}
++#endif
++
+ int main(int argc, char **argv) {
+     (void)argc; (void)argv;
+     vid_set_mode(DM_640x480, PM_RGB565);
+@@ -219,8 +296,8 @@
+ 
+     cdrom_reinit();
+     uint8 *buf = (uint8 *)STAGING_ADDR;
+-    for (uint32 done = 0; done < GAME_READ_SECTORS; done += 64) {
+-        uint32 n = GAME_READ_SECTORS - done > 64 ? 64 : GAME_READ_SECTORS - done;
++    for (uint32 done = 0; done < LOADER_RD_SECTORS; done += LOADER_RD_CHUNK) {
++        uint32 n = LOADER_RD_SECTORS - done > LOADER_RD_CHUNK ? LOADER_RD_CHUNK : LOADER_RD_SECTORS - done;
+         if (cdrom_read_sectors(buf + done * 2048, GAME_FAD + done, n) != ERR_OK)
+             halt("GD READ FAIL");
+     }
+@@ -260,7 +337,10 @@
+         say("NOT THE ORIGINAL GAME: NO MAD GEAR");
+         thd_sleep(2000);
+     }
+-    if (apply_layer((uint8 *)P2ADDR(buf), tables, cheat_mask) < 0) {
++    int diag_rc = apply_layer((uint8 *)P2ADDR(buf), tables, cheat_mask);
++    *(volatile uint32 *)0xaca00600u = (uint32)diag_rc;
++    *(volatile uint32 *)0xaca00604u = *(volatile uint32 *)P2ADDR(STAGING_ADDR + (0x8c0211d8u - 0x8c010000u));  /* literal del gancho justo tras aplicar */
++    if (diag_rc < 0) {
+         say("UNEXPECTED GAME BYTES: NO REMAP/CHEATS");
+         thd_sleep(2000);
+     }
+@@ -280,16 +360,49 @@
+     text(24, 24, "STAGE 3: PATCH OK");
+     for (;;) thd_sleep(1000);
+ #endif
++#if LOADER_STAGE == 4
++    {
++        const volatile uint32 *q = (const volatile uint32 *)P2ADDR(STAGING_ADDR);
++        (void)q;
++        dcache_purge_all();
++        for (uint32 bk = 0; bk < DIAG_NBLK; bk++) ((volatile uint32 *)DIAG_SUM_ADDR)[bk] = diag_truth[bk];   /* A = suma real del disco */
++        memcpy((void *)DIAG_STUB_ADDR, (void *)diag_stub, DIAG_STUB_COPY);
++        dcache_purge_range(DIAG_STUB_ADDR, DIAG_STUB_COPY);
++    }
++#endif
+     irq_disable();
++#if LOADER_QUIET
++    *(volatile uint32 *)0xa05f6c14 = 0;            /* MAPLE_DMAEN off */
++    for (uint32 a = 0xa05f6910; a <= 0xa05f6938; a += 4) *(volatile uint32 *)a = 0;   /* máscaras ASIC IRQ9/11/13 */
++    *(volatile uint16 *)0xffd8000c = 0; *(volatile uint16 *)0xffd80018 = 0; *(volatile uint16 *)0xffd80024 = 0;  /* TCR0-2: sin IRQ de timer */
++    *(volatile uint32 *)0xa0702c00 |= 1;            /* AICA: ARM en reset */
++#endif
+     *(volatile uint32 *)0xff000010 = 0;            /* MMUCR: MMU apagada */
++#if !LOADER_NOPVR
+     *(volatile uint32 *)0xa05f8008 = 3;            /* TA/PVR a estado de BIOS */
+     (void)*(volatile uint32 *)0xa05f8008;
+     *(volatile uint32 *)0xa05f8008 = 0;
+     *(volatile uint32 *)0xa05f6900 = 0xffffffff;
+     *(volatile uint32 *)0xa05f690c = 0xffffffff;
++#endif
+ 
++#if LOADER_STAGE == 4
++    {
++        const volatile uint32 *q = (const volatile uint32 *)P2ADDR(STAGING_ADDR);
++        for (uint32 bk = 0; bk < DIAG_NBLK; bk++) {
++            uint32 n = LAYER_PAYLOAD_LEN / 4 - bk * DIAG_BLK_WORDS, sum = 0;
++            if (n > DIAG_BLK_WORDS) n = DIAG_BLK_WORDS;
++            for (uint32 i = 0; i < n; i++) sum += q[bk * DIAG_BLK_WORDS + i];
++            ((volatile uint32 *)DIAG_SUM2_ADDR)[bk] = sum;
++        }
++    }
++#endif
+     void (*ho)(uint32, uint32) = (void *)P2ADDR(HANDOFF_SCRATCH);
++#if LOADER_STAGE == 4
++    ho(P2ADDR(STAGE_RECORDS), DIAG_STUB_ADDR);
++#else
+     ho(P2ADDR(STAGE_RECORDS), GAME_ENTRY);
++#endif
+     halt("HANDOFF RETURNED");
+     return 0;
+ }

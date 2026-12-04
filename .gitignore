@@ -1,0 +1,28 @@
+# Nada del juego ni de terceros sin permiso se versiona
+roms/
+build/
+*.gdi
+*.iso
+*.ISO
+*.raw
+*.zip
+*.dec
+*.nvmem
+
+# Se generan en la máquina de cada usuario
+dreamcast/gdi-from-rom/templates/
+
+# Opcionales locales
+dreamcast/loader/assets/
+dreamcast/loader/madgear_data.h
+
+# Salidas de compilación
+dreamcast/loader/*.o
+dreamcast/loader/loader.elf
+dreamcast/loader/layer_data.h
+dreamcast/loader/diag_truth.h
+
+# Herramientas externas
+tools/kos/
+
+__pycache__/

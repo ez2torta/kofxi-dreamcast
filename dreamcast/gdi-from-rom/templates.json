@@ -1,0 +1,26 @@
+{
+ "what": "plantillas del disco base (no salen de las ROM); ver NOTICE.md",
+ "donor_volume": "METAL SLUG 6",
+ "head_len": 614400,
+ "files": {
+  "track01.iso": {
+   "len": 614400,
+   "sha256": "971777bc9cf3ad47b2b0cf91f5f8f17c5e06934783a4444f4eef2c70817de53e"
+  },
+  "track02.raw": {
+   "len": 1237152,
+   "sha256": "a120112d5f9e7074b7a307456e3860a482e3397c8859d2662bc3e8b9118ff6c3"
+  },
+  "track03_head.bin": {
+   "len": 614400,
+   "sha256": "13c14b31d27f9505a79b022da019d90685f0b3855467b93382d9fab7f365b471"
+  },
+  "track03_tail.bin": {
+   "len": 16384,
+   "sha256": "ca7f7a512dbfc2e5be19d4aa32b54926066567d8d880b28a5290dc200551c6ab"
+  }
+ },
+ "track03_donor_sha256": "65d8b8d5becea33733b57eab0280e6434e91ed9e0fa62cad817b9ab42c9a8851",
+ "track03_len": 235511808,
+ "gdi": "4\n1 0 4 2048 track01.iso 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n4 450000 4 2048 track04.iso 0\n"
+}

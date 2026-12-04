@@ -1,0 +1,17 @@
+# GDI de Dreamcast desde las ROM de Atomiswave
+
+| Archivo | Qué hace |
+|---|---|
+| `roms.py` | descifra y verifica las ROM, con caché en `build/gdi-from-rom/cache` |
+| `dc_conversion.py` | `extract`: genera la conversión desde un GDI de referencia; `apply`: produce `track04` y comprueba su SHA-256 |
+| `extract_templates.py` | extrae las plantillas del GDI de referencia |
+| `gen_templates.py` | **experimental**: genera las plantillas sin GDI; arranque sin probar |
+| `assemble.py` | arma el GDI base (`--templates DIR`) |
+| `build_all.py` | loader + base + disco final |
+| `own_driver.py`, `gdrom_driver.S` | **experimental**: driver de GD-ROM propio (`DC_DRIVER=own`), sin probar en consola |
+| `gdrom_bench.py`, `sh4sim.py` | banco de pruebas de los drivers en el PC |
+| `music_pack.py`, `audio_swap.py`, `verify_music_gdi.py` | **experimental**: música alternativa |
+| `zones_to_asm.py` | regenera `dc_conversion.S` (desensamblado de la conversión) |
+| `r0_scan.py`, `fs_capacity.py` | análisis |
+
+Procedencia: [NOTICE.md](NOTICE.md). Uso: [README de la raíz](../../README.md).

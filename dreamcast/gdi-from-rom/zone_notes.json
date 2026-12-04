@@ -1,0 +1,70 @@
+{
+ "0x8C010522": "AW: `or r4,r0` -> nop. Quita un OR (activación de bits) en el arranque; destino no identificado (interpretación: inicialización propia de Atomiswave).",
+ "0x8C0211E0": {
+  "note": "ENTRADA DEL MANDO (literal). El juego borra con este literal un bit de la palabra de botones cuando L supera el umbral.\nAW: 0xFFFDFFFF (bit 17). DC: 0xFFFFFFFE (bit 0 = botón E): L = E en Dreamcast. La capa de botones de este repo lo neutraliza (0xFFFFFFFF) y trata L como Z.",
+  "data4": [
+   "0x8C0211E0"
+  ]
+ },
+ "0x8C021248": {
+  "note": "ENTRADA DEL MANDO (literales). 0x8C021248 = L en la zona intermedia (histéresis), 0x8C02124C = &umbrales (0x8C135150, sin cambio), 0x8C021250 = R pulsado.\nAW: 0xFFFDFFFF / 0xFFFEFFFF. DC: 0xFFFFFFFE (E) en ambos: L y R = E.",
+  "data4": [
+   "0x8C021248",
+   "0x8C02124C",
+   "0x8C021250"
+  ]
+ },
+ "0x8C021288": {
+  "note": "ENTRADA DEL MANDO: stick analógico -> cruceta. Lee los dos ejes (bytes 4 y 5 de la respuesta Maple) y, si el eje queda a 48 o menos de un extremo,\nactiva un bit de dirección (0x40, 0x10, 0x80, 0x20) en r4; luego lo aplica a la palabra de botones salvo que [0x8C13514C] sea distinto de cero.\nTambién contiene el literal 0x8C0212D8 (R en zona intermedia: DC 0xFFFFFEFF, borra Z) y el puntero a los estados de R (0x8C13516A).\nEl original de Atomiswave tiene aquí otra lógica de entrada (no analizada en este documento).",
+  "data4": [
+   "0x8C0212D4",
+   "0x8C0212D8"
+  ]
+ },
+ "0x8C0212EC": "ENTRADA DEL MANDO: epílogo de la función 0x8C021170. Invierte las direcciones activadas (xor con -1), las aplica a la palabra (and), la guarda en la estructura y vuelve.",
+ "0x8C03E412": "DRIVER DE GD-ROM, parte 1 (0x8C03E410). Usa las syscalls del BIOS por el vector 0x8C0000C0 con el patrón de KOS: r7 = 3 inicializar, 2 ejecutar el servidor (mainloop),\n1 consultar un comando, 0 enviar. Comando 24 = CMD_INIT de la unidad. Inicializa la unidad una vez (bandera 0x12345678 en 0x8C121E58) y después pide al driver\nde 0x8C03F218 que cargue 0x3000 bytes del disco a 0x8C004000, esperando con 0x8C03F2F8. (Interpretación: ese bloque reemplaza a la ventana del cartucho de Atomiswave\nen 0xA0200000; ver las zonas 20 y 25 a 27, que redirigen esa dirección a 0xAC004000.) Sustituye al código de entrada/salida del cartucho original.\nLa segunda rutina (0x8C03E510) vuelve a inicializar la unidad y limpia la bandera 0x8C148150. El resto hasta 0x8C03E676 son ceros (lo usa la rutina de cheats).",
+ "0x8C03EFB6": "AW: `cmp/hi r3,r1` -> `clrt`. Anula una comparación (T = 0 siempre); condición de hardware del tablero (interpretación).",
+ "0x8C03F12A": "DRIVER DE GD-ROM, envoltorio (0x8C03F12A): si el tamaño (r6) es 0 devuelve 0; si no, multiplica r6 y r7 por 64 (3 x shll2) y salta al driver de lectura de 0x8C03F218.",
+ "0x8C03F21A": "DRIVER DE GD-ROM, lectura (0x8C03F218) y espera (0x8C03F2F8). Comprueba alineación de 32 bytes, arma una petición (comando 28 vía syscall r7 = 0) y espera con el\nmainloop (r7 = 2) y la consulta (r7 = 1) hasta que el estado sea 3; entonces cierra la petición (r7 = 6). 0x8C03F2F8 consulta (r7 = 7) si la transferencia terminó (devuelve 1) o\nla cancela (r7 = 8). (Interpretación: lectura DMA/PIO de sectores del disco a RAM. Los códigos exactos de comando no se verificaron contra el BIOS.)",
+ "0x8C03F542": "AW: `cmp/hi r3,r0` -> `clrt`. Anula una comparación (interpretación: estado del hardware de Atomiswave).",
+ "0x8C03F880": "AW: `cmp/hi r3,r0` -> `clrt`. Ídem.",
+ "0x8C03FB56": "AW: `cmp/hi r3,r0` -> `clrt`. Ídem.",
+ "0x8C05A95A": "AW: `mov.l lit,r3 ; jsr @r3` -> nop nop. Se quita una llamada a una función del tablero (no identificada).",
+ "0x8C06665A": "AW: `mov #0,r2` -> `mov #-1,r2`. Cambia una constante (0 -> -1); propósito no identificado.",
+ "0x8C0B9084": "AW: `or r1,r0` -> nop. Quita un OR de bits (interpretación: configuración de hardware de Atomiswave).",
+ "0x8C0B9108": "AW: `or r2,r1` -> nop. Ídem.",
+ "0x8C0D58B6": "AW: dos llamadas seguidas (la primera con r4 = -1; la segunda con tres argumentos apilados: 29, 15 y un literal) -> 14 nops. Se anulan; no identificadas (interpretación: inicialización de hardware o audio propia de Atomiswave).",
+ "0x8C0D5926": "Ídem 0x8C0D58B6 (segunda copia de la misma secuencia).",
+ "0x8C0E914A": "AW: compara un contador global (literal 0x8C0E91E0) con un argumento de la pila y lo limita. DC: otra secuencia de 16 bytes (sin analizar en detalle). Propósito no identificado.",
+ "0x8C0F4BD2": "AW: `mov.b @r1,r0` -> `mov #15,r0` (0xE00F). Sustituye una lectura de memoria por una constante; propósito no identificado.",
+ "0x8C0FBBCD": {
+  "note": "REDIRECCIÓN DEL CARTUCHO. El literal 0xA0200000 (ventana del cartucho de Atomiswave, alias sin caché) pasa a 0xAC004000 (el bloque que carga el driver de GD-ROM).\nLos otros dos literales (0x8C0FC8A0, 0x8C0F65E8) no cambian. La función siguiente (0x8C0FBBD8) queda anulada: `nop nop rts nop`.",
+  "data4": [
+   "0x8C0FBBCC",
+   "0x8C0FBBD0",
+   "0x8C0FBBD4"
+  ]
+ },
+ "0x8C0FBC5E": "FUNCIÓN ANULADA (0x8C0FBC5C): AW tiene un prólogo normal; DC: `nop nop rts nop`, así que devuelve de inmediato. (Interpretación: acceso a hardware propio de Atomiswave.)",
+ "0x8C0FBD72": "FUNCIÓN ANULADA (0x8C0FBD70): igual que 0x8C0FBC5E.",
+ "0x8C0FBDAC": "FUNCIÓN ANULADA (0x8C0FBDAC): igual.",
+ "0x8C0FBE2C": "FUNCIÓN ANULADA (0x8C0FBE2C): igual.",
+ "0x8C0FD125": {
+  "note": "REDIRECCIÓN DEL CARTUCHO: literal 0xA0200000 -> 0xAC004000 (ver 0x8C0FBBCD).",
+  "data4": [
+   "0x8C0FD124"
+  ]
+ },
+ "0x8C0FD195": {
+  "note": "REDIRECCIÓN DEL CARTUCHO: literal 0xA0200000 -> 0xAC004000.",
+  "data4": [
+   "0x8C0FD194"
+  ]
+ },
+ "0x8C0FD255": {
+  "note": "REDIRECCIÓN DEL CARTUCHO: literal 0xA0200000 -> 0xAC004000.",
+  "data4": [
+   "0x8C0FD254"
+  ]
+ }
+}

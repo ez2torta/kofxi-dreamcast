@@ -1,0 +1,91 @@
+{
+ "_doc": "Layouts de botones del loader de Dreamcast. 'map': botón del mando (A B C X Y Z) -> función (LP HP LK HK E NONE); los botones no listados no cambian. 'menu': los que salen en el menú, en orden (el primero es el defecto). Máximo 6 botones por layout. Tras editar: make dc-test y regenerar el loader.",
+ "menu": [
+  "japan",
+  "chile",
+  "neogeo-cd",
+  "mexico",
+  "guilty-gear",
+  "mexico-2",
+  "korea"
+ ],
+ "layouts": {
+  "japan": {
+   "note": "predefinido del menú (defecto)",
+   "map": {
+    "A": "LK",
+    "B": "HK",
+    "X": "LP",
+    "Y": "HP",
+    "C": "E",
+    "Z": "E"
+   }
+  },
+  "chile": {
+   "note": "predefinido del menú",
+   "map": {
+    "A": "HP",
+    "B": "HK",
+    "X": "LP",
+    "Y": "LK",
+    "C": "E",
+    "Z": "E"
+   }
+  },
+  "neogeo-cd": {
+   "note": "predefinido del menú; A/B/X/Y = LP LK HP HK",
+   "map": {
+    "A": "LP",
+    "B": "LK",
+    "X": "HP",
+    "Y": "HK",
+    "C": "E",
+    "Z": "E"
+   }
+  },
+  "mexico": {
+   "note": "predefinido del menú; stick arcade: arriba X Y Z = LP LK HP, abajo A B C = HK E HK",
+   "map": {
+    "X": "LP",
+    "Y": "LK",
+    "Z": "HP",
+    "A": "HK",
+    "B": "E",
+    "C": "HK"
+   }
+  },
+  "guilty-gear": {
+   "note": "stick: arriba X Y Z = LK HP HK; abajo A B C = LP NONE E (supuesto: fila de arriba = X Y Z, de abajo = A B C)",
+   "map": {
+    "X": "LK",
+    "Y": "HP",
+    "Z": "HK",
+    "A": "LP",
+    "B": "NONE",
+    "C": "E"
+   }
+  },
+  "mexico-2": {
+   "note": "stick: arriba X Y Z = LP LK HP; abajo A B C = HK NONE E (supuesto: fila de arriba = X Y Z, de abajo = A B C)",
+   "map": {
+    "X": "LP",
+    "Y": "LK",
+    "Z": "HP",
+    "A": "HK",
+    "B": "NONE",
+    "C": "E"
+   }
+  },
+  "korea": {
+   "note": "stick: arriba X Y Z = HK E E; abajo A B C = LP LK HP (supuesto: fila de arriba = X Y Z, de abajo = A B C)",
+   "map": {
+    "X": "HK",
+    "Y": "E",
+    "Z": "E",
+    "A": "LP",
+    "B": "LK",
+    "C": "HP"
+   }
+  }
+ }
+}

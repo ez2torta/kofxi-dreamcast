@@ -1,0 +1,65 @@
+# kofxi-dreamcast
+
+*[Leer en español](README.es.md)*
+
+Builds a Dreamcast GDI of **The King of Fighters XI** from **your own Atomiswave ROMs**, with a loader that lets you
+pick button layouts and cheats before the game starts. No ROMs, disc images, BIOS or game artwork are included.
+
+> **Credit where it's due:** the first Dreamcast port of KOF XI is **megavolt**'s work. The Atomiswave → Dreamcast
+> conversion of the game program used here is his, included unmodified and credited. This project rebuilds that port
+> from the ROMs and adds a loader on top. See [NOTICE.md](NOTICE.md).
+
+## Status
+- Loader with button layouts: boots in Flycast and, without the menu, on a real console with GDEMU (one credit played).
+  The full menu and cheats have not been validated on hardware yet.
+- **Building without a reference GDI** (`TEMPLATES=generated`, the default when there are no extracted templates): the disc
+  is assembled and the game files are byte-identical to the reference, but **booting it has not been tested** yet.
+- GD-ROM driver of our own (`DC_DRIVER=own`) and alternative music: experimental, untested on hardware.
+
+Reports from emulators and real hardware are very welcome (open an issue).
+
+## Requirements
+- Linux (or WSL), Python 3, `gcc`, `make`.
+- [KallistiOS](https://github.com/KallistiOS/KallistiOS) in `tools/kos`, commit `705c8629`, with the `sh-elf` toolchain and
+  `utils/makeip` built.
+- Optional: Pillow (loader cover art), ffmpeg (alternative music).
+- In `roms/`: `ax3201p01.fmem1` and `ax3201m01.mrom1` … `ax3207m01.mrom7` from the Atomiswave set (each SHA-256 is checked).
+
+## Usage
+```sh
+make dc-roms     # decrypt and verify the ROMs
+make dc-gdi      # build the disc in build/gdi-kofxi
+make dc-test     # host tests; anything missing is skipped
+```
+
+Burn or copy `build/gdi-kofxi` to your ODE (GDEMU, etc.) or load it in an emulator.
+
+### With a reference GDI (optional)
+If you have megavolt's port (the GDI whose `track04.iso` has SHA-256
+`93c36dae070118d1f541d06778e0c70ac6e6589efe4bb78c3bd2224287b1c609`), you can take the boot templates from it instead of
+generating them, which is the combination tested so far:
+```sh
+make dc-templates REF="<GDI folder>"   # once
+make dc-gdi                            # now uses TEMPLATES=reference
+```
+
+## Optional extras
+- **Cover art:** put a JPEG at `dreamcast/loader/assets/cover_src.jpg`.
+- **Mad Gear:** the loader offers it only if `dreamcast/loader/madgear_data.h` exists; it is not included.
+- **Own GD-ROM driver** (`DC_DRIVER=own`) and alternative music: see [gdi-from-rom](dreamcast/gdi-from-rom/README.md).
+
+## Layout
+| Path | What it is |
+|---|---|
+| [`dreamcast/loader/`](dreamcast/loader/README.md) | loader, menu, cheats and final disc assembly |
+| [`dreamcast/button-layer/`](dreamcast/button-layer/README.md) | button remapping |
+| [`dreamcast/gdi-from-rom/`](dreamcast/gdi-from-rom/README.md) | Atomiswave ROMs → base GDI |
+| `dreamcast/audio-mapeo/` | PS2 music mapping |
+| `src/` | ROM decryption and filesystem |
+| `docs/` | plans and dated reports (Spanish); they are historical and may mention files that are not here |
+
+The internal docs and code comments are in Spanish.
+
+## License
+Code written for this project: [MIT](LICENSE). megavolt's conversion, `third_party/` and `src/aw_crypto.py` keep their own
+terms; see [NOTICE.md](NOTICE.md). The King of Fighters XI is © SNK. Unofficial fan project.
