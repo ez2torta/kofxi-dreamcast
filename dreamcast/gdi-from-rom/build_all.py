@@ -29,6 +29,8 @@ def main():
     ap.add_argument("--replace-file", action="append", default=[], metavar="NOMBRE=RUTA", help="EXPERIMENTAL: reemplaza un archivo del filesystem (ver audio_swap.py); repetible")
     ap.add_argument("--music-pack", metavar="DIR", help="EXPERIMENTAL (solo --driver own): ver assemble.py")
     ap.add_argument("--templates", choices=["reference", "generated"], default="reference", help="generated = sin GDI donante, EXPERIMENTAL (arranque sin probar)")
+    ap.add_argument("--lang", default="en", choices=["en", "es", "ja"], help="idioma del juego, solo con --templates generated")
+    ap.add_argument("--no-freeplay", action="store_true", help="sin free play, solo con --templates generated")
     ap.add_argument("--no-build-loader", action="store_true", help="usa dreamcast/loader/build/1ST_READ.BIN tal como está")
     ap.add_argument("--keep-base", action="store_true", help="no borra la carpeta base intermedia")
     a = ap.parse_args()
@@ -52,7 +54,7 @@ def main():
     cmd += ["--driver", a.driver]
     if a.templates == "generated":
         gen = ROOT / "build" / "gdi-from-rom" / "templates-generated"
-        run([sys.executable, "-I", str(HERE / "gen_templates.py"), "--roms", a.roms, "--out", str(gen)])
+        run([sys.executable, "-I", str(HERE / "gen_templates.py"), "--roms", a.roms, "--out", str(gen), "--lang", a.lang] + (["--no-freeplay"] if a.no_freeplay else []))
         cmd += ["--templates", str(gen)]
     if a.music_pack:
         cmd += ["--music-pack", a.music_pack]

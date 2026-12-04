@@ -122,6 +122,29 @@ function replaceAll(buf, from, to) {
   return n;
 }
 
+// ---- NVRAM inicial (dreamcast/gdi-from-rom/nvram.py) ----
+export const LANGS = { ja: 0, en: 1, es: 2 };
+const CRC_T = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+function crc32(b) { let c = -1; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
+function recCrc(buf, s, size, off) { const r = buf.slice(s, s + size); r.fill(0, off, off + 4); return crc32(r); }
+function patchRecord(buf, [starts, size, off], byte, value) {
+  const v = new DataView(buf.buffer);
+  for (const s of starts) {
+    if (v.getUint32(s + off, true) !== recCrc(buf, s, size, off)) throw new Error("NVRAM base: registro en 0x" + s.toString(16) + " con CRC inválido");
+    buf[s + byte] = value;
+    v.setUint32(s + off, recCrc(buf, s, size, off), true);
+  }
+}
+/** Cola de track03: save desbloqueado + free play + idioma, con los CRC32 de cada registro recalculados. */
+export function buildNvram(base, lang = "en", freeplay = true) {
+  if (!(lang in LANGS)) throw new Error("idioma desconocido: " + lang);
+  const buf = new Uint8Array(8 * SEC); buf.set(base);
+  patchRecord(buf, [[0x120, 0x148], 0x28, 0x14], 0, freeplay ? 1 : 0);     // SXA_CREDIT_CONF: GAME MODE
+  patchRecord(buf, [[0x240, 0x260], 0x20, 0x08], 2, LANGS[lang]);           // SXA_SYSTEM_SETTING: LANGUAGE
+  return buf;
+}
+export const NVRAM_BASE_SHA = "3bfe4ce0d5caf7397c12e4029ee342837214a1836f3891718f9737024dd897fb";
+
 // ---- Disco final (assemble.py + make_gdi.py) ----
 const LOADER_SECTORS = 256, PAD_SECTORS = 64, T3_BASE = 45000;
 
@@ -141,10 +164,12 @@ function set1stReadLen(t3, length) {
 }
 
 /**
- * Arma el GDI. `dec` = {nombre: Uint8Array descifrado y verificado}; `ipBin` (32 KiB, makeip de KOS), `loader` (1ST_READ.BIN), `table` (dc_conversion.json).
+ * Arma el GDI. `dec` = {nombre: Uint8Array descifrado y verificado}; `ipBin` (32 KiB, makeip de KOS), `loader` (1ST_READ.BIN), `table` (dc_conversion.json),
+ * `nvramBase` (nvram_unlocked.bin), `lang` (en/es/ja), `freeplay`.
  * Devuelve [{name, parts: Uint8Array[], size}] en el orden del .gdi; track03 se entrega por partes para no copiar 224 MiB.
  */
-export async function buildGdi({ dec, ipBin, loader, table, volume = "KOF XI" }) {
+export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "en", freeplay = true, volume = "KOF XI" }) {
+  if ((await sha256(nvramBase)) !== NVRAM_BASE_SHA) throw new Error("nvram_unlocked.bin distinto del esperado");
   if (ipBin.length !== 16 * SEC) throw new Error("IP.BIN de " + ipBin.length + " B");
   if (loader.length > LOADER_SECTORS * SEC) throw new Error("el loader no cabe en " + LOADER_SECTORS + " sectores");
   const game = await buildTrack04(dec[FMEM], table);
@@ -153,7 +178,7 @@ export async function buildGdi({ dec, ipBin, loader, table, volume = "KOF XI" })
   const donor = ascii(DONOR_VOL), vol = ljust(volume, donor.length).subarray(0, donor.length);
   replaceAll(head, donor, vol); replaceAll(t1, donor, vol);
   set1stReadLen(head, loader.length);
-  const tail = new Uint8Array(8 * SEC);
+  const tail = buildNvram(nvramBase, lang, freeplay);
   const t4 = new Uint8Array(LOADER_SECTORS * SEC + game.length + PAD_SECTORS * SEC);
   t4.set(loader); t4.set(game, LOADER_SECTORS * SEC);
   const mroms = ROMS.filter((r) => r.name !== FMEM).map((r) => dec[r.name]);

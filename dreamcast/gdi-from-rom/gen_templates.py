@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""EXPERIMENTAL: genera las plantillas del disco sin leer ningún GDI (IP.BIN con makeip de KOS, ISO9660 mínimo, audio y NVRAM en cero).
+"""EXPERIMENTAL: genera las plantillas del disco sin leer ningún GDI (IP.BIN con makeip de KOS, ISO9660 mínimo, audio en cero
+y NVRAM de nvram.py: desbloqueado, free play e idioma).
 
-  python3 -I gen_templates.py --roms roms --out build/gdi-from-rom/templates-generated
+  python3 -I gen_templates.py --roms roms --out build/gdi-from-rom/templates-generated [--lang en|es|ja] [--no-freeplay]
 
 El disco se arma, pero el arranque NO está probado en emulador ni en consola.
 """
@@ -56,6 +57,8 @@ def main():
     kos = os.environ.get("KOS_BASE") or str(ROOT / "tools" / "kos")
     ap.add_argument("--makeip", default=str(Path(kos) / "utils" / "makeip" / "makeip"))
     ap.add_argument("--cache", default=str(ROOT / "build" / "gdi-from-rom" / "cache"))
+    ap.add_argument("--lang", default="en", choices=["en", "es", "ja"], help="idioma del juego (NVRAM inicial)")
+    ap.add_argument("--no-freeplay", action="store_true", help="NVRAM sin free play (pide monedas)")
     a = ap.parse_args()
     if not Path(a.makeip).exists():
         sys.exit("falta makeip en %s: compílalo con make -C <KOS>/utils/makeip" % a.makeip)
@@ -63,8 +66,9 @@ def main():
     if out.resolve() == HERE:
         sys.exit("--out no puede ser la carpeta del script: ahí va el manifiesto de referencia")
     ip = make_ip(a.makeip)
+    sp = importlib.util.spec_from_file_location("nvram", HERE / "nvram.py"); nvram = importlib.util.module_from_spec(sp); sp.loader.exec_module(nvram)
     head = iso(45000, 300, [(b"1ST_READ.BIN;1", 450000, 1189920)]); head[:len(ip)] = ip
-    items = {"track01.iso": bytes(iso(0, 300, [])), "track02.raw": bytes(526 * 2352), "track03_head.bin": bytes(head), "track03_tail.bin": bytes(8 * SEC)}
+    items = {"track01.iso": bytes(iso(0, 300, [])), "track02.raw": bytes(526 * 2352), "track03_head.bin": bytes(head), "track03_tail.bin": nvram.build(a.lang, not a.no_freeplay)}
     spec = importlib.util.spec_from_file_location("roms", HERE / "roms.py"); roms = importlib.util.module_from_spec(spec); spec.loader.exec_module(roms)
     dec = roms.decrypt_set(a.roms, a.cache, lambda *_: None)
     h = hashlib.sha256(items["track03_head.bin"])

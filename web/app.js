@@ -11,7 +11,8 @@ const T = {
     drop: "Drop the ROM files or the set's .zip here, or click to choose",
     dropHint: "ax3201p01.fmem1 and ax3201m01.mrom1 … ax3207m01.mrom7 (checked by SHA-256, names don't matter)",
     step2: "2 · Build",
-    untested: "Experimental: the disc built this way has not been boot-tested yet on an emulator or a real console. Reports are welcome in the repository's issues.",
+    gameLang: "Game language", freeplay: "Free play (no coins needed)",
+    unlockNote: "All characters, sub-bosses and bosses come unlocked. The Dreamcast port doesn't save these settings, so they apply on every boot.",
     build: "Build GDI",
     doneText: "Done. Save the disc (≈ 239 MB, 5 files):",
     saveDir: "Save to a folder",
@@ -31,7 +32,8 @@ const T = {
     drop: "Suelta aquí las ROM o el .zip del set, o haz clic para elegirlos",
     dropHint: "ax3201p01.fmem1 y ax3201m01.mrom1 … ax3207m01.mrom7 (se comprueban por SHA-256; el nombre no importa)",
     step2: "2 · Armar",
-    untested: "Experimental: el disco armado así todavía no se ha probado en emulador ni en consola. Se agradecen reportes en los issues del repositorio.",
+    gameLang: "Idioma del juego", freeplay: "Free play (sin monedas)",
+    unlockNote: "Todos los personajes, subjefes y jefes vienen desbloqueados. El port de Dreamcast no guarda estos ajustes, así que valen en cada arranque.",
     build: "Armar GDI",
     doneText: "Listo. Guarda el disco (≈ 239 MB, 5 archivos):",
     saveDir: "Guardar en una carpeta",
@@ -82,7 +84,7 @@ drop.ondragleave = () => drop.classList.remove("over");
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); add(e.dataTransfer.files); };
 drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("files").click(); } };
 
-$("build").onclick = () => { busy = true; t0 = performance.now(); render(); worker.postMessage({ type: "build", volume: "KOF XI" }); };
+$("build").onclick = () => { busy = true; t0 = performance.now(); render(); worker.postMessage({ type: "build", volume: "KOF XI", lang: $("gameLang").value, freeplay: $("freeplay").checked }); };
 
 $("saveDir").onclick = async () => {
   try {
@@ -104,5 +106,6 @@ $("saveZip").onclick = () => {
   log("zipReady");
 };
 
+$("gameLang").value = lang === "es" ? "es" : "en";
 document.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("lang", lang); render(); }));
 render();

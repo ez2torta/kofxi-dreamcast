@@ -16,8 +16,10 @@ Todo corre en tu navegador; las ROM no se suben. Produce el mismo disco que `mak
 ## Estado
 - Loader con layouts: arranca en Flycast y, sin menú, en una consola real con GDEMU (un crédito jugado). El menú completo y
   los cheats no tienen validación en consola todavía.
-- **Armado sin GDI de referencia** (`TEMPLATES=generated`, el predeterminado si no hay plantillas extraídas): el disco se arma
-  y los archivos del juego son idénticos byte a byte a los de referencia, pero **el arranque no está probado**.
+- **Armado sin GDI de referencia** (`TEMPLATES=generated`, el predeterminado si no hay plantillas extraídas): los archivos del
+  juego son idénticos byte a byte a los de referencia; un tester reportó que el disco armado en la web funciona.
+- **Save inicial:** todos los personajes, subjefes y jefes desbloqueados, free play activo e inglés por defecto
+  (`make dc-gdi LANG_GAME=es|ja FREEPLAY=0`). El port no guarda ajustes, así que valen en cada arranque.
 - Driver de GD-ROM propio (`DC_DRIVER=own`) y música alternativa: experimentales, sin probar en consola.
 
 Se agradecen reportes en emulador y consola real (abre un issue).

@@ -17,8 +17,10 @@ the GDI. Everything runs in your browser; the ROMs are never uploaded. It produc
 ## Status
 - Loader with button layouts: boots in Flycast and, without the menu, on a real console with GDEMU (one credit played).
   The full menu and cheats have not been validated on hardware yet.
-- **Building without a reference GDI** (`TEMPLATES=generated`, the default when there are no extracted templates): the disc
-  is assembled and the game files are byte-identical to the reference, but **booting it has not been tested** yet.
+- **Building without a reference GDI** (`TEMPLATES=generated`, the default when there are no extracted templates): the game
+  files are byte-identical to the reference; a tester reported the web-built disc working.
+- **Initial save:** all characters, sub-bosses and bosses unlocked, free play on, English by default
+  (`make dc-gdi LANG_GAME=es|ja FREEPLAY=0`). The port doesn't save settings, so they apply on every boot.
 - GD-ROM driver of our own (`DC_DRIVER=own`) and alternative music: experimental, untested on hardware.
 
 Reports from emulators and real hardware are very welcome (open an issue).

@@ -30,15 +30,16 @@ async function addFiles(files) {
   post("ready", { have: Object.keys(dec).length, total: ROMS.length });
 }
 
-async function build(volume) {
+async function build({ volume, lang, freeplay }) {
   const get = async (p) => { const r = await fetch(new URL(p, import.meta.url)); if (!r.ok) throw new Error(p + ": HTTP " + r.status); return r; };
   post("log", { key: "assembling" });
-  const [ipBin, loader, table] = await Promise.all([
+  const [ipBin, loader, table, nvramBase] = await Promise.all([
     get("assets/IP.BIN").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
     get("assets/1ST_READ.BIN").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
     get("assets/dc_conversion.json").then((r) => r.json()),
+    get("assets/nvram_unlocked.bin").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
   ]);
-  const files = await buildGdi({ dec, ipBin, loader, table, volume });
+  const files = await buildGdi({ dec, ipBin, loader, table, nvramBase, lang, freeplay, volume });
   post("log", { key: "checksum" });
   for (const f of files) f.crc = crc32(f.parts);
   const buffers = [...new Set(files.flatMap((f) => f.parts.map((p) => p.buffer)))];
@@ -49,7 +50,7 @@ async function build(volume) {
 onmessage = async ({ data }) => {
   try {
     if (data.type === "add") await addFiles(data.files);
-    else if (data.type === "build") await build(data.volume);
+    else if (data.type === "build") await build(data);
   } catch (e) {
     post("error", { message: String(e && e.message || e) });
   }

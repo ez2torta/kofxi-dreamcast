@@ -6,6 +6,7 @@
 | `dc_conversion.py` | `extract`: genera la conversión desde un GDI de referencia; `apply`: produce `track04` y comprueba su SHA-256 |
 | `extract_templates.py` | extrae las plantillas del GDI de referencia |
 | `gen_templates.py` | **experimental**: genera las plantillas sin GDI; arranque sin probar |
+| `nvram.py`, `nvram_unlocked.bin` | NVRAM inicial (cola de `track03`): desbloqueado, free play e idioma; ver la cabecera de `nvram.py` |
 | `assemble.py` | arma el GDI base (`--templates DIR`) |
 | `build_all.py` | loader + base + disco final |
 | `own_driver.py`, `gdrom_driver.S` | **experimental**: driver de GD-ROM propio (`DC_DRIVER=own`), sin probar en consola |

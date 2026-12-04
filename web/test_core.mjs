@@ -1,6 +1,6 @@
 // Prueba del núcleo web contra el pipeline de Python: arma el GDI en memoria y compara el SHA-256 de cada archivo con el de
 // una carpeta armada por `make dc-gdi` (TEMPLATES=generated, sin portada ni Mad Gear, con el mismo 1ST_READ.BIN).
-//   node web/test_core.mjs <carpeta con las ROM> [carpeta GDI de Python]
+//   [LANG_GAME=en|es|ja] [FREEPLAY=0] node web/test_core.mjs <carpeta con las ROM> [carpeta GDI de Python armada con las mismas opciones]
 // Sin la carpeta de Python solo comprueba ROM, descifrado y track04 del juego.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -29,6 +29,8 @@ const files = await buildGdi({
   ipBin: new Uint8Array(readFileSync(join(here, "assets/IP.BIN"))),
   loader: new Uint8Array(readFileSync(join(here, "assets/1ST_READ.BIN"))),
   table: JSON.parse(readFileSync(join(here, "../dreamcast/gdi-from-rom/dc_conversion.json"), "utf8")),
+  nvramBase: new Uint8Array(readFileSync(join(here, "../dreamcast/gdi-from-rom/nvram_unlocked.bin"))),
+  lang: process.env.LANG_GAME || "en", freeplay: process.env.FREEPLAY !== "0",
 });
 let bad = 0;
 for (const f of files) {

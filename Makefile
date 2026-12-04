@@ -5,6 +5,9 @@ DC_OUT ?= build/gdi-kofxi
 DC_VOLUME ?= KOF XI
 DC_DRIVER ?= megavolt
 REF ?=
+# NVRAM inicial (solo plantillas generadas): idioma en/es/ja y FREEPLAY=0 para pedir monedas
+LANG_GAME ?= en
+FREEPLAY ?= 1
 G = dreamcast/gdi-from-rom
 # Con plantillas extraídas de un GDI se usan; si no, se generan desde las ROM (experimental)
 TEMPLATES ?= $(if $(wildcard $(G)/templates/track03_head.bin.xz),reference,generated)
@@ -41,7 +44,7 @@ dc-loader:
 	bash -c 'source tools/kos/environ.sh >/dev/null 2>&1 && make -C dreamcast/loader clean all'
 
 dc-gdi:
-	$(KOSENV) $(PYTHON) -I $(G)/build_all.py --roms "$(ROM_DIR)" --out "$(DC_OUT)" --volume "$(DC_VOLUME)" --driver "$(DC_DRIVER)" --templates "$(TEMPLATES)"
+	$(KOSENV) $(PYTHON) -I $(G)/build_all.py --roms "$(ROM_DIR)" --out "$(DC_OUT)" --volume "$(DC_VOLUME)" --driver "$(DC_DRIVER)" --templates "$(TEMPLATES)" --lang "$(LANG_GAME)" $(if $(filter 0,$(FREEPLAY)),--no-freeplay)
 
 dc-test:
 	mkdir -p build
@@ -61,17 +64,18 @@ dc-test:
 	$(PYTHON) -I $(G)/test_gdrom_bench.py
 	$(KOSENV) $(PYTHON) -I $(G)/test_own_driver.py
 	$(PYTHON) -I $(G)/test_music_pack.py
+	$(PYTHON) -I $(G)/test_nvram.py
 
 # Builder web: solo estáticos. web/assets trae el loader compilado y el IP.BIN; dc_conversion.json se copia al armar el sitio.
 SITE ?= build/site
 web-site:
 	rm -rf $(SITE) && mkdir -p $(SITE)/assets
 	cp web/index.html web/style.css web/app.js web/worker.js web/core.js web/zip.js $(SITE)/
-	cp web/assets/IP.BIN web/assets/1ST_READ.BIN $(G)/dc_conversion.json $(SITE)/assets/
+	cp web/assets/IP.BIN web/assets/1ST_READ.BIN $(G)/dc_conversion.json $(G)/nvram_unlocked.bin $(SITE)/assets/
 	touch $(SITE)/.nojekyll
 
 web-test:
-	node web/test_core.mjs "$(ROM_DIR)" $(WEB_REF)
+	LANG_GAME=$(LANG_GAME) FREEPLAY=$(FREEPLAY) node web/test_core.mjs "$(ROM_DIR)" $(WEB_REF)
 
 web-assets:
 	test ! -e dreamcast/loader/assets/cover_src.jpg && test ! -e dreamcast/loader/madgear_data.h || { echo "quita la portada y madgear_data.h: el loader web va sin ellos"; exit 1; }
