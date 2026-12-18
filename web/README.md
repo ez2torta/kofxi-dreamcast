@@ -3,6 +3,10 @@
 Página estática que hace en el navegador lo mismo que `make dc-gdi` con plantillas generadas y el driver de megavolt:
 identifica las ROM por tamaño y SHA-256 (sueltas o dentro de un `.zip`), las descifra en un worker, aplica la conversión,
 arma el disco y lo entrega como carpeta (File System Access API, navegadores Chromium) o como `.zip` sin compresión.
+También acepta una `fmem1` hackeada (por ejemplo Mad Gear): si no coincide el SHA-256 original se descifra y se valida la
+cabecera de KOF XI; la conversión exige que cada zona tenga los bytes originales o los ya convertidos y conserva el resto
+de los cambios del hack. En el desplegable opcional de layouts se puede elegir el layout inicial de P1/P2 y editar
+CUSTOM 1/2; el builder parchea el bloque `web_cfg` de `1ST_READ.BIN` (los valores por defecto no cambian el binario).
 Las ROM no salen del navegador. Publicada en https://ez2torta.github.io/kofxi-dreamcast/.
 
 | Archivo | Qué es | Equivale a |

@@ -94,7 +94,7 @@ def main():
         own_driver().set_intro_table(game, t["lo_fad"], t["hi_fad"], t["delta1"], t["delta2"])
         print("música alternativa: FAD %d..%d, arrange a +%d sectores" % (t["lo_fad"], t["hi_fad"], t["delta1"]))
     sha = hashlib.sha256(game).hexdigest()
-    print("track04 del juego sha256", sha, "(original)" if sha == ORIG_SHA else "(Mad Gear)" if sha == MADGEAR_SHA else "(Mad Gear + rematch v11)" if a.qr_v11 and sha != ORIG_SHA else "(NO es el original ni Mad Gear conocido)")
+    print("track04 del juego sha256", sha, "(original)" if sha == ORIG_SHA else "(Mad Gear)" if sha == MADGEAR_SHA else "(Mad Gear + rematch v11)" if a.qr_v11 and sha != ORIG_SHA else "(ROM hackeada / distinta del original)")
     if len(game) != 582 * 2048:
         raise SystemExit("track04 de %d B, se esperaban 582 sectores" % len(game))
     loader = Path(a.loader).read_bytes()

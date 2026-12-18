@@ -9,7 +9,9 @@ aquí solo se capturan como datos, ver NOTICE.md en esta carpeta.
   python3 -I dc_conversion.py check   --fmem1-dec X.fmem1.dec
 
 Cada zona guarda los bytes AW esperados y los bytes DC; `apply` comprueba TODOS los esperados antes de escribir y, si alguno no coincide
-(otra revisión de la ROM), no escribe nada. El resultado se comprueba con el SHA-256 del track04 de referencia.
+(otra revisión de la ROM), no escribe nada. Una ROM hackeada (por ejemplo Mad Gear) se acepta si conserva la cabecera de KOF XI y en cada
+zona tiene los bytes AW o ya los DC; sus cambios fuera de las zonas se conservan. El original se sigue comprobando con el SHA-256 del
+track04 de referencia.
 """
 import argparse, hashlib, json, sys
 from pathlib import Path
@@ -24,10 +26,19 @@ GAP = 8                      # zonas separadas por <= GAP bytes iguales se unen
 REF_SHA = "93c36dae070118d1f541d06778e0c70ac6e6589efe4bb78c3bd2224287b1c609"    # track04 del port de referencia
 MISSING = ("falta dc_conversion.json (la conversión de megavolt viene con el repositorio). Restáurala o genérala desde tu copia del port: "
            "make dc-conversion REF=<carpeta del GDI de referencia>")
+GAME_HEAD = bytes.fromhex("02d20293322203a00900ff001c815fa0")     # primeros 16 B del track04; main.c los verifica
 
 
 def sha(b):
     return hashlib.sha256(bytes(b)).hexdigest()
+
+
+def is_kofxi_fmem(dec):
+    """True si `dec` parece el programa descifrado de KOF XI (cabecera Atomiswave), original o hackeado."""
+    return (len(dec) >= 0x80 and
+            bytes(dec[0:16]).startswith(b"SYSTEM_X_APP") and
+            bytes(dec[16:48]).startswith(b"SNK-PLAYMORE") and
+            bytes(dec[48:80]).startswith(b"THE KING OF FIGHTERS XI"))
 
 
 def extract(fmem_dec, track04):
@@ -61,19 +72,27 @@ def load_table():
 def build_track04(fmem_dec, table=None):
     """Devuelve el track04 de Dreamcast (bytes) o lanza ValueError sin escribir nada."""
     t = table or load_table()
-    if sha(fmem_dec) != t["fmem1_dec_sha256"]:
-        raise ValueError("fmem1 descifrado distinto del esperado (SHA-256): otra revisión de la ROM")
+    original = sha(fmem_dec) == t["fmem1_dec_sha256"]
+    if not original and not is_kofxi_fmem(fmem_dec):
+        raise ValueError("fmem1 descifrado desconocido: no es el programa de KOF XI (cabecera distinta)")
+    if len(fmem_dec) < t["fmem_skip"] + t["payload"]:
+        raise ValueError("fmem1 demasiado corto")
     img = bytearray(fmem_dec[t["fmem_skip"]:t["fmem_skip"] + t["payload"]])
     for z in t["zones"]:
         o = int(z["addr"], 16) - LOAD_BASE
         aw, dc = bytes.fromhex(z["aw"]), bytes.fromhex(z["dc"])
-        if bytes(img[o:o + len(aw)]) != aw:
-            raise ValueError("zona %s: bytes AW inesperados" % z["addr"])
+        got = bytes(img[o:o + len(aw)])
+        if got != aw and got != dc:
+            raise ValueError("zona %s: bytes AW inesperados (¿ROM hackeada incompatible con la conversión?)" % z["addr"])
     for z in t["zones"]:
         o = int(z["addr"], 16) - LOAD_BASE
         dc = bytes.fromhex(z["dc"])
         img[o:o + len(dc)] = dc
     img += bytes(t["track04_len"] - len(img))
+    if not original:
+        if bytes(img[:len(GAME_HEAD)]) != GAME_HEAD:
+            raise ValueError("el juego hackeado no conserva la cabecera de arranque que espera el loader")
+        return bytes(img)
     if sha(img) != t["track04_sha256"]:
         raise ValueError("el track04 generado no coincide con el SHA-256 de referencia")
     return bytes(img)

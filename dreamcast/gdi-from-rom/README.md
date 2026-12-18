@@ -2,8 +2,8 @@
 
 | Archivo | Qué hace |
 |---|---|
-| `roms.py` | descifra y verifica las ROM, con caché en `build/gdi-from-rom/cache` |
-| `dc_conversion.py` | `extract`: genera la conversión desde un GDI de referencia; `apply`: produce `track04` y comprueba su SHA-256 |
+| `roms.py` | descifra y verifica las ROM, con caché en `build/gdi-from-rom/cache`; acepta una `fmem1` hackeada (Mad Gear, etc.) comprobando su cabecera |
+| `dc_conversion.py` | `extract`: genera la conversión desde un GDI de referencia; `apply`: produce `track04` (original verificado por SHA-256; hack válido si conserva cabecera y zonas) |
 | `extract_templates.py` | extrae las plantillas del GDI de referencia |
 | `gen_templates.py` | **experimental**: genera las plantillas sin GDI; arranque sin probar |
 | `nvram.py`, `nvram_unlocked.bin` | NVRAM inicial (cola de `track03`): desbloqueado, free play e idioma; ver la cabecera de `nvram.py` |

@@ -23,6 +23,18 @@
 
 static unsigned char custom_fn[N_CUSTOM][LAYER_N_BTN];   /* sesión: sin guardar */
 static int choice[2];
+/* Bloque opcional que el builder web parchea en el binario del loader: layout inicial de P1/P2 y CUSTOM 1/2.
+ * El valor por defecto es JAPAN/JAPAN y CUSTOM en STOCK; el menu de la consola y la VMU siguen funcionando igual. */
+#define WEB_CFG_MAGIC "KOFXICFG"
+#define WEB_CFG_OFF_CHOICE 9
+#define WEB_CFG_OFF_CUSTOM 11
+#define WEB_CFG_LEN (WEB_CFG_OFF_CUSTOM + N_CUSTOM * LAYER_N_BTN + 1)
+static unsigned char web_cfg[WEB_CFG_LEN] = {
+    'K','O','F','X','I','C','F','G', 1, 0, 0,
+    LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT,
+    LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT,
+    0x9a                       /* suma de los bytes 0..22; se recalcula al parchear */
+};
 #ifndef INTRO_TOGGLE
 #define INTRO_TOGGLE 0          /* 1: el builder puso el toggle de la música de la intro (driver propio) */
 #endif
@@ -45,8 +57,25 @@ static void choice_name(int c, char *out, int n) {
     else snprintf(out, n, "CUSTOM %d", (c - LAYER_N_LAYOUTS + 1) % 10);
 }
 static int eff_fn(const unsigned char *fn, int b) { return fn[b] >= LAYER_FN_DEFAULT ? native_fn[b] : fn[b]; }
+static int web_cfg_ok(void) {
+    unsigned sum = 0;
+    if (memcmp(web_cfg, WEB_CFG_MAGIC, 8) || web_cfg[8] != 1) return 0;
+    for (int i = 0; i < WEB_CFG_LEN - 1; i++) sum += web_cfg[i];
+    if ((unsigned char)sum != web_cfg[WEB_CFG_LEN - 1]) return 0;
+    for (int p = 0; p < 2; p++) if (web_cfg[WEB_CFG_OFF_CHOICE + p] >= N_CHOICE) return 0;
+    for (int i = 0; i < N_CUSTOM * LAYER_N_BTN; i++)
+        if (web_cfg[WEB_CFG_OFF_CUSTOM + i] > LAYER_FN_DEFAULT) return 0;
+    return 1;
+}
 static void init_custom(void) {
     for (int i = 0; i < N_CUSTOM; i++) memset(custom_fn[i], LAYER_FN_DEFAULT, LAYER_N_BTN);
+    choice[0] = choice[1] = 0;
+    if (web_cfg_ok()) {
+        for (int p = 0; p < N_CUSTOM; p++) {
+            choice[p] = web_cfg[WEB_CFG_OFF_CHOICE + p];
+            memcpy(custom_fn[p], web_cfg + WEB_CFG_OFF_CUSTOM + p * LAYER_N_BTN, LAYER_N_BTN);
+        }
+    }
 }
 
 /* ---- geometría ---------------------------------------------------------- */

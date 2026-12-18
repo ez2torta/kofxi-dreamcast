@@ -12,10 +12,12 @@ elegir layouts de botones y cheats antes de empezar. No incluye ROM, imágenes d
 ## Builder web
 **Sin instalar nada:** https://ez2torta.github.io/kofxi-dreamcast/ — suelta tus ROM (o el `.zip` del set) y descarga el GDI.
 Todo corre en tu navegador; las ROM no se suben. Produce el mismo disco que `make dc-gdi` (ver [web/](web/README.md)).
+También acepta una `fmem1` hackeada como la **Mad Gear** de Atomiswave: conserva sus cambios fuera de las zonas de
+conversión a Dreamcast y el mismo loader y opciones funcionan sobre ella. Además permite elegir el layout inicial de P1/P2
+y editar los slots CUSTOM 1/2 antes de armar el disco.
 
 ## Estado
-- Loader con layouts: arranca en Flycast y, sin menú, en una consola real con GDEMU (un crédito jugado). El menú completo y
-  los cheats no tienen validación en consola todavía.
+- Loader con layouts y cheats: arranca en Flycast y en consola real; el menú completo y los cheats ya funcionan en hardware real.
 - **Armado sin GDI de referencia** (`TEMPLATES=generated`, el predeterminado si no hay plantillas extraídas): los archivos del
   juego son idénticos byte a byte a los de referencia; un tester reportó que el disco armado en la web funciona.
 - **Save inicial:** todos los personajes, subjefes y jefes desbloqueados, free play activo e inglés por defecto
@@ -30,7 +32,8 @@ Se agradecen reportes en emulador y consola real (abre un issue).
 - [KallistiOS](https://github.com/KallistiOS/KallistiOS) en `tools/kos`, commit `705c8629`, con el toolchain `sh-elf` y
   `utils/makeip` compilado.
 - Opcionales: Pillow (portada del loader), ffmpeg (música alternativa).
-- En `roms/`: `ax3201p01.fmem1` y `ax3201m01.mrom1` … `ax3207m01.mrom7` del set de Atomiswave (se comprueba el SHA-256 de cada una).
+- En `roms/`: `ax3201p01.fmem1` y `ax3201m01.mrom1` … `ax3207m01.mrom7` del set de Atomiswave (se comprueba el SHA-256 de cada una;
+  también se acepta una `ax3201p01.fmem1` hackeada como Mad Gear si conserva la cabecera de KOF XI y zonas de conversión válidas).
 
 ## Uso
 ```sh

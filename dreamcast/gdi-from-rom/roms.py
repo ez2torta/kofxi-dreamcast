@@ -23,8 +23,32 @@ def sha(b):
     return hashlib.sha256(bytes(b)).hexdigest()
 
 
+def is_kofxi_fmem(dec):
+    """True si `dec` parece el programa descifrado de KOF XI (cabecera Atomiswave), original o hackeado."""
+    return (len(dec) >= 0x80 and
+            bytes(dec[0:16]).startswith(b"SYSTEM_X_APP") and
+            bytes(dec[16:48]).startswith(b"SNK-PLAYMORE") and
+            bytes(dec[48:80]).startswith(b"THE KING OF FIGHTERS XI"))
+
+
+def _hack_cached(cache, spec, enc_sha):
+    """Busca en caché una fmem1 hackeada ya descifrada para este cifrado; comprueba su SHA-256 por el nombre."""
+    if not cache:
+        return None
+    for p in cache.glob("%s.hack-%s-*.dec" % (spec.name, enc_sha)):
+        d = p.read_bytes()
+        want = p.name[:-4].split("-")[-1]
+        if sha(d) == want and is_kofxi_fmem(d):
+            return d
+    return None
+
+
 def decrypt_set(roms_dir, cache_dir=None, log=print):
-    """Devuelve {nombre: bytes descifrados}. SystemExit con un mensaje claro si falta o difiere algún archivo."""
+    """Devuelve {nombre: bytes descifrados}. SystemExit con un mensaje claro si falta o difiere algún archivo.
+
+    Las mask ROM deben ser las originales. La fmem1 puede ser la original o una hackeada (por ejemplo Mad Gear):
+    se descifra y se comprueba su cabecera de KOF XI; la conversión luego verifica las zonas que parchea.
+    """
     roms_dir = Path(roms_dir)
     cache = Path(cache_dir) if cache_dir else None
     if cache:
@@ -34,25 +58,55 @@ def decrypt_set(roms_dir, cache_dir=None, log=print):
     for spec in KOFXI_ROM_FILES:
         want = spec.decrypted_sha256
         cached = cache / (spec.name + ".dec") if cache else None
-        if cached and cached.exists():
-            d = cached.read_bytes()
-            if sha(d) == want:
-                out[spec.name] = d
-                log("  %s: caché OK" % spec.name)
-                continue
         p = roms_dir / spec.name
-        if not p.exists():
-            raise SystemExit("falta la ROM %s en %s" % (spec.name, roms_dir))
-        enc = p.read_bytes()
-        if len(enc) != spec.size or sha(enc) != spec.sha256:
+        enc = p.read_bytes() if p.exists() else None
+        if enc is not None and len(enc) != spec.size:
             raise SystemExit("%s: no es la ROM original esperada (tamaño o SHA-256 distinto)" % spec.name)
-        log("  %s: descifrando (%d MiB)..." % (spec.name, spec.size >> 20))
-        d = crypto.decrypt_buffer(enc, spec.offset // 2)
-        if sha(d) != want:
-            raise SystemExit("%s: el resultado descifrado no coincide con el SHA-256 esperado" % spec.name)
-        if cached:
-            cached.write_bytes(d)
-        out[spec.name] = d
+        enc_sha = sha(enc) if enc is not None else None
+
+        if enc_sha == spec.sha256:
+            # ROM original: usa la caché normal si coincide; si no, descifra.
+            if cached and cached.exists():
+                d = cached.read_bytes()
+                if sha(d) == want:
+                    out[spec.name] = d
+                    log("  %s: caché OK" % spec.name)
+                    continue
+            log("  %s: descifrando (%d MiB)..." % (spec.name, spec.size >> 20))
+            d = crypto.decrypt_buffer(enc, spec.offset // 2)
+            if sha(d) != want:
+                raise SystemExit("%s: el resultado descifrado no coincide con el SHA-256 esperado" % spec.name)
+            if cached:
+                cached.write_bytes(d)
+            out[spec.name] = d
+            continue
+
+        if enc is not None and spec.name == FMEM:
+            # fmem1 hackeada (p. ej. Mad Gear): SHA-256 cifrado distinto del original.
+            d = _hack_cached(cache, spec, enc_sha)
+            if d is not None:
+                out[spec.name] = d
+                log("  %s: hack en caché OK" % spec.name)
+                continue
+            log("  %s: ROM hackeada, descifrando (%d MiB)..." % (spec.name, spec.size >> 20))
+            d = crypto.decrypt_buffer(enc, spec.offset // 2)
+            if not is_kofxi_fmem(d):
+                raise SystemExit("%s: no es la ROM original ni una hackeada de KOF XI (cabecera desconocida)" % spec.name)
+            if cache:
+                (cache / ("%s.hack-%s-%s.dec" % (spec.name, enc_sha, sha(d)))).write_bytes(d)
+            out[spec.name] = d
+            continue
+
+        if enc is None:
+            # Sin archivo: permite usar la caché normal de una ROM original ya descifrada.
+            if cached and cached.exists():
+                d = cached.read_bytes()
+                if sha(d) == want:
+                    out[spec.name] = d
+                    log("  %s: caché OK" % spec.name)
+                    continue
+            raise SystemExit("falta la ROM %s en %s" % (spec.name, roms_dir))
+        raise SystemExit("%s: no es la ROM original esperada (tamaño o SHA-256 distinto)" % spec.name)
     return out
 
 

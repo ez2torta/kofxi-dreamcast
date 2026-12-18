@@ -27,8 +27,8 @@ El parche de la capa se escribe por el alias sin caché (P2) tras `dcache_purge_
 `diag-stage4-sumas.patch` (+ `gen_diag_truth.py`, acepta layouts y cheats) añade una etapa 4 que compara lo copiado a `0x8C010000` con las sumas reales del disco.
 
 Dependencias: `handoff.S` de naomi-dc-port-kit / senkosp2dreamcast (MIT), **copiado sin cambios** en [`third_party/naomi-dc-port-kit/`](../../third_party/naomi-dc-port-kit/NOTICE.md) con su licencia y su origen; y KOS `705c8629`. Ya no hace falta clonar `senkosp2dreamcast/`.
-Probado: carga y arranca en Flycast y, sin menú (`LOADER_MENU=0`), en una consola real con GDEMU (un crédito jugado).
-El menú completo y los cheats no tienen validación registrada en consola. El guardado en la VMU funcionó en consola según un reporte de tercero
+Probado: carga y arranca en Flycast y en consola real con GDEMU; el menú completo y los cheats funcionan en hardware real.
+El guardado en la VMU funcionó en consola según un reporte de tercero
 relatado el 27-nov ([informe](../../docs/research/runtime/dreamcast-vmu-ranuras-2026-11-27.md)); los cambios de ese informe están sin probar en consola.
 
 Menú: por jugador JAPAN (defecto) / CHILE / NEOGEO-CD / MEXICO / CUSTOM 1-2 (`A` edita un CUSTOM: A,B,X,Y,C,Z -> LP,HP,LK,HK,E,NONE,STOCK).
@@ -65,7 +65,7 @@ Se compila con KallistiOS (BSD). La portada (`assets/cover_src.jpg`) es arte de 
 
 Tecla **Y** en el menú principal abre la lista: TIME STOP, SAME CHARS, ALL BOSSES, LEADER CMD, P1/P2 INF LIFE, P1/P2 INF SUPER, P1/P2 INF TAG. A conmuta, B vuelve, START arranca.
 Siempre arrancan apagados y no se guardan. Sin ninguno activo el juego recibe exactamente el mismo parche que antes. Con alguno activo, los puertos C y D usan los
-layouts de A y B. Detalles, evidencia y límites: [informe](../../docs/research/runtime/dreamcast-cheats-2026-11-22.md). No probado en juego.
+layouts de A y B. Detalles, evidencia y límites: [informe](../../docs/research/runtime/dreamcast-cheats-2026-11-22.md). Probado en hardware real.
 
 ## Mad Gear opcional (no incluido)
 

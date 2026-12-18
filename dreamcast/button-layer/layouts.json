@@ -7,7 +7,8 @@
   "mexico",
   "guilty-gear",
   "mexico-2",
-  "korea"
+  "korea",
+  "korea-2"
  ],
  "layouts": {
   "japan": {
@@ -81,6 +82,17 @@
    "map": {
     "X": "HK",
     "Y": "E",
+    "Z": "E",
+    "A": "LP",
+    "B": "LK",
+    "C": "HP"
+   }
+  },
+  "korea-2": {
+   "note": "stick: arriba X Y Z = E HK E; abajo A B C = LP LK HP (supuesto: fila de arriba = X Y Z, de abajo = A B C)",
+   "map": {
+    "X": "E",
+    "Y": "HK",
     "Z": "E",
     "A": "LP",
     "B": "LK",

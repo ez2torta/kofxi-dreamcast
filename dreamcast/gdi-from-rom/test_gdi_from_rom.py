@@ -41,19 +41,47 @@ class Conversion(unittest.TestCase):
         self.assertEqual(len(img), conv.TRACK04_LEN)
 
     @unittest.skipUnless(FMEM_DEC.exists(), "falta el programa descifrado (make dc-roms) o la conversión")
-    def test_rejects_other_rom_without_writing(self):
+    def test_accepts_hacked_rom_and_preserves_changes(self):
         fm = bytearray(FMEM_DEC.read_bytes())
-        fm[0x200] ^= 1                                     # otra revisión de la ROM
+        fm[0x200] ^= 1                                     # cambio de un hack fuera de las zonas de conversión
+        img = conv.build_track04(bytes(fm))
+        ref = conv.build_track04(FMEM_DEC.read_bytes())
+        self.assertEqual(len(img), conv.TRACK04_LEN)
+        diff = [i for i in range(len(img)) if img[i] != ref[i]]
+        self.assertEqual(diff, [0x200 - conv.FMEM_SKIP])
+
+    @unittest.skipUnless(FMEM_DEC.exists(), "falta el programa descifrado (make dc-roms) o la conversión")
+    def test_accepts_zone_already_patched_like_madgear(self):
+        t = conv.load_table()
+        z = next(z for z in t["zones"] if z["aw"] != z["dc"])
+        o = int(z["addr"], 16) - conv.LOAD_BASE + conv.FMEM_SKIP
+        fm = bytearray(FMEM_DEC.read_bytes())
+        dc = bytes.fromhex(z["dc"])
+        fm[o:o + len(dc)] = dc
+        img = conv.build_track04(bytes(fm))
+        self.assertEqual(hashlib.sha256(img).hexdigest(), t["track04_sha256"])
+
+    @unittest.skipUnless(FMEM_DEC.exists(), "falta el programa descifrado (make dc-roms) o la conversión")
+    def test_rejects_bad_hack_without_writing(self):
+        # cabecera que no es de KOF XI
+        fm = bytearray(FMEM_DEC.read_bytes()); fm[0] ^= 1
         with self.assertRaises(ValueError):
             conv.build_track04(bytes(fm))
-        # misma ROM pero con un byte AW esperado distinto en una zona (SHA falsificado a propósito)
+        # primera zona con bytes que no son AW ni el resultado DC
         t = conv.load_table()
         z = t["zones"][0]
         o = int(z["addr"], 16) - conv.LOAD_BASE + conv.FMEM_SKIP
         fm = bytearray(FMEM_DEC.read_bytes()); fm[o] ^= 1
+        with self.assertRaises(ValueError):
+            conv.build_track04(bytes(fm))
+        # misma ROM pero con SHA falsificado a propósito: la zona sigue rechazándose
         t2 = dict(t); t2["fmem1_dec_sha256"] = conv.sha(fm)
         with self.assertRaises(ValueError):
             conv.build_track04(bytes(fm), t2)
+        # hack que rompe la cabecera de arranque que verifica el loader
+        fm = bytearray(FMEM_DEC.read_bytes()); fm[conv.FMEM_SKIP] ^= 1
+        with self.assertRaises(ValueError):
+            conv.build_track04(bytes(fm))
 
 
 class Templates(unittest.TestCase):

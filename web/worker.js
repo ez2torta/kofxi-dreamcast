@@ -1,8 +1,9 @@
 // Worker: identifica, descifra y arma el disco fuera del hilo de la página. Nada sale del navegador.
-import { identify, decryptRom, buildGdi, ROMS } from "./core.js";
+import { identify, decryptRom, buildGdi, ROMS, FMEM, FMEM_SPEC } from "./core.js";
 import { zipEntries, crc32 } from "./zip.js";
 
 const dec = {};
+const meta = {};
 const sizes = new Set(ROMS.map((r) => r.size));
 const post = (type, data = {}) => postMessage({ type, ...data });
 
@@ -11,10 +12,21 @@ async function consider(name, size, read) {
   post("log", { key: "checking", arg: name });
   const buf = await read();
   const spec = await identify(buf);
-  if (!spec) { post("log", { key: "notMatch", arg: name }); return; }
-  if (dec[spec.name]) return;
+  if (!spec) {
+    // Una fmem1 hackeada (p. ej. Mad Gear) no coincide con el SHA-256 original: se prueba por cabecera.
+    if (buf.length !== FMEM_SPEC.size) { post("log", { key: "notMatch", arg: name }); return; }
+    let d;
+    try { d = await decryptRom({ ...FMEM_SPEC, hacked: true }, buf); }
+    catch { post("log", { key: "notMatch", arg: name }); return; }
+    if (dec[FMEM] && meta[FMEM] && meta[FMEM].hacked) return;
+    dec[FMEM] = d; meta[FMEM] = { hacked: true };
+    post("rom", { name: FMEM, state: "hacked" });
+    return;
+  }
+  if (dec[spec.name]) return;                       // si ya había una fmem1 hackeada, se conserva
   post("rom", { name: spec.name, state: "decrypting" });
   dec[spec.name] = await decryptRom(spec, buf);
+  meta[spec.name] = { hacked: false };
   post("rom", { name: spec.name, state: "ok" });
 }
 
@@ -30,7 +42,7 @@ async function addFiles(files) {
   post("ready", { have: Object.keys(dec).length, total: ROMS.length });
 }
 
-async function build({ volume, lang, freeplay }) {
+async function build({ volume, lang, freeplay, layout }) {
   const get = async (p) => { const r = await fetch(new URL(p, import.meta.url)); if (!r.ok) throw new Error(p + ": HTTP " + r.status); return r; };
   post("log", { key: "assembling" });
   const [ipBin, loader, table, nvramBase] = await Promise.all([
@@ -39,11 +51,12 @@ async function build({ volume, lang, freeplay }) {
     get("assets/dc_conversion.json").then((r) => r.json()),
     get("assets/nvram_unlocked.bin").then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
   ]);
-  const files = await buildGdi({ dec, ipBin, loader, table, nvramBase, lang, freeplay, volume });
+  const files = await buildGdi({ dec, ipBin, loader, table, nvramBase, lang, freeplay, volume, layout });
   post("log", { key: "checksum" });
   for (const f of files) f.crc = crc32(f.parts);
   const buffers = [...new Set(files.flatMap((f) => f.parts.map((p) => p.buffer)))];
   for (const k of Object.keys(dec)) delete dec[k];  // los buffers pasan a la página
+  for (const k of Object.keys(meta)) delete meta[k];
   postMessage({ type: "done", files }, buffers);
 }
 

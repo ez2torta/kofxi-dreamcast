@@ -16,6 +16,12 @@ export const ROMS = [
   ["ax3207m01.mrom7", 0x12000000, 0x2000000, "9fdb926d069b7d13b1e82a3e0ea1a11a2000a65c4bb0b2792f3c4e65444be702", "12f4d36453fb73acb80bdc9dedf8a7bdb113ec449c8605d50c786ed09e1e1f92"],
 ].map(([name, offset, size, sha256, decSha256]) => ({ name, offset, size, sha256, decSha256 }));
 export const FMEM = "ax3201p01.fmem1";
+export const FMEM_SPEC = ROMS.find((r) => r.name === FMEM);
+// Orden de presets y botones en layer_data.h (loader); mantener sincronizado si cambia layouts.json.
+export const LAYOUT_NAMES = ["JAPAN", "CHILE", "NEOGEO-CD", "MEXICO", "GUILTY-GEAR", "MEXICO-2", "KOREA", "KOREA-2"];
+export const CUSTOM_BTNS = ["A", "B", "X", "Y", "C", "Z"];
+export const FN_NAMES = ["LP", "HP", "LK", "HK", "E", "NONE", "STOCK"];
+export const DEFAULT_FN = 6;
 
 export async function sha256(buf) {
   const d = await globalThis.crypto.subtle.digest("SHA-256", buf);
@@ -68,14 +74,31 @@ export function decrypt(enc, byteOffset, key = KEY) {
 const LOAD_BASE = 0x8c010000;
 const hex = (s) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
 const eq = (a, o, b) => { for (let i = 0; i < b.length; i++) if (a[o + i] !== b[i]) return false; return true; };
+const GAME_HEAD = hex("02d20293322203a00900ff001c815fa0");     // primeros 16 B del track04; main.c los verifica
+const asciiSlice = (d, o, n) => String.fromCharCode(...d.subarray(o, o + n));
+
+/** True si `dec` parece el programa descifrado de KOF XI (cabecera Atomiswave), original o hackeado. */
+export function isKofxiFmem(dec) {
+  return dec.length === FMEM_SPEC.size &&
+    asciiSlice(dec, 0, 16).startsWith("SYSTEM_X_APP") &&
+    asciiSlice(dec, 16, 32).startsWith("SNK-PLAYMORE") &&
+    asciiSlice(dec, 48, 32).startsWith("THE KING OF FIGHTERS XI");
+}
 
 export async function buildTrack04(fmemDec, table) {
-  if ((await sha256(fmemDec)) !== table.fmem1_dec_sha256) throw new Error("fmem1 descifrado distinto del esperado: otra revisión de la ROM");
+  const original = (await sha256(fmemDec)) === table.fmem1_dec_sha256;
+  if (!original && !isKofxiFmem(fmemDec)) throw new Error("fmem1 descifrada desconocida: no es el programa de KOF XI (cabecera distinta)");
+  if (fmemDec.length < table.fmem_skip + table.payload) throw new Error("fmem1 demasiado corta");
   const img = new Uint8Array(table.track04_len);
   img.set(fmemDec.subarray(table.fmem_skip, table.fmem_skip + table.payload));
   const zones = table.zones.map((z) => ({ o: parseInt(z.addr, 16) - LOAD_BASE, aw: hex(z.aw), dc: hex(z.dc), addr: z.addr }));
-  for (const z of zones) if (!eq(img, z.o, z.aw)) throw new Error("zona " + z.addr + ": bytes AW inesperados");
+  for (const z of zones) if (!eq(img, z.o, z.aw) && !eq(img, z.o, z.dc))
+    throw new Error("zona " + z.addr + ": bytes AW inesperados (¿ROM hackeada incompatible con la conversión?)");
   for (const z of zones) img.set(z.dc, z.o);
+  if (!original) {
+    if (!eq(img, 0, GAME_HEAD)) throw new Error("el juego hackeado no conserva la cabecera de arranque que espera el loader");
+    return img;
+  }
   if ((await sha256(img)) !== table.track04_sha256) throw new Error("el track04 generado no coincide con el SHA-256 de referencia");
   return img;
 }
@@ -86,6 +109,43 @@ const DONOR_VOL = "KOFXI-BASE";
 export const GDI = "4\n1 0 4 2048 track01.iso 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n4 450000 4 2048 track04.iso 0\n";
 const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const ljust = (s, n) => ascii(s.padEnd(n, " "));
+const WEB_CFG_MAGIC = ascii("KOFXICFG");
+const WEB_CFG_OFF_CHOICE = 9, WEB_CFG_OFF_CUSTOM = 11, WEB_CFG_LEN = 24;
+
+/** Parchea en el loader el layout inicial de P1/P2 y CUSTOM 1/2 (bloque web_cfg de menu_draw.h). */
+function patchLoaderConfig(loader, cfg) {
+  if (!cfg) return loader;
+  const { choice, custom } = cfg;
+  if (!Array.isArray(choice) || choice.length !== 2 || !Array.isArray(custom) || custom.length !== 2)
+    throw new Error("configuración de layouts inválida");
+  for (const c of choice)
+    if (!Number.isInteger(c) || c < 0 || c >= LAYOUT_NAMES.length + 2) throw new Error("layout elegido inválido");
+  for (const slot of custom) {
+    if (!Array.isArray(slot) || slot.length !== CUSTOM_BTNS.length) throw new Error("layout CUSTOM inválido");
+    for (const v of slot)
+      if (!Number.isInteger(v) || v < 0 || v > DEFAULT_FN) throw new Error("función de botón inválida");
+  }
+  let pos = -1;
+  for (let i = 0; i <= loader.length - WEB_CFG_LEN; i++) {
+    if (loader[i] !== WEB_CFG_MAGIC[0] || !eq(loader, i, WEB_CFG_MAGIC) || loader[i + 8] !== 1) continue;
+    let sum = 0;
+    for (let j = 0; j < WEB_CFG_LEN - 1; j++) sum += loader[i + j];
+    if ((sum & 255) !== loader[i + WEB_CFG_LEN - 1]) continue;
+    if (pos !== -1) throw new Error("el loader tiene más de un bloque de configuración web");
+    pos = i;
+  }
+  if (pos < 0) throw new Error("el loader no tiene bloque de configuración web");
+  const out = new Uint8Array(loader);
+  out[pos + WEB_CFG_OFF_CHOICE] = choice[0];
+  out[pos + WEB_CFG_OFF_CHOICE + 1] = choice[1];
+  for (let s = 0; s < 2; s++)
+    for (let b = 0; b < CUSTOM_BTNS.length; b++)
+      out[pos + WEB_CFG_OFF_CUSTOM + s * CUSTOM_BTNS.length + b] = custom[s][b];
+  let sum = 0;
+  for (let i = 0; i < WEB_CFG_LEN - 1; i++) sum += out[pos + i];
+  out[pos + WEB_CFG_LEN - 1] = sum & 255;
+  return out;
+}
 function both16(v) { return [v & 255, v >> 8, v >> 8, v & 255]; }
 function both32(v) { const le = [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24]; return [...le, ...le.slice().reverse()]; }
 function u32le(a, o, v) { new DataView(a.buffer, a.byteOffset).setUint32(o, v, true); }
@@ -181,22 +241,23 @@ function set1stReadLen(t3, length) {
 
 /**
  * Arma el GDI. `dec` = {nombre: Uint8Array descifrado y verificado}; `ipBin` (32 KiB, makeip de KOS), `loader` (1ST_READ.BIN), `table` (dc_conversion.json),
- * `nvramBase` (nvram_unlocked.bin), `lang` (en/es/ja), `freeplay`.
+ * `nvramBase` (nvram_unlocked.bin), `lang` (en/es/ja), `freeplay`, `layout` opcional = {choice:[P1,P2], custom:[2][6]}.
  * Devuelve [{name, parts: Uint8Array[], size}] en el orden del .gdi; track03 se entrega por partes para no copiar 224 MiB.
  */
-export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "en", freeplay = true, volume = "KOF XI" }) {
+export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "en", freeplay = true, volume = "KOF XI", layout = null }) {
   if ((await sha256(nvramBase)) !== NVRAM_BASE_SHA) throw new Error("nvram_unlocked.bin distinto del esperado");
   if (ipBin.length !== 16 * SEC) throw new Error("IP.BIN de " + ipBin.length + " B");
-  if (loader.length > LOADER_SECTORS * SEC) throw new Error("el loader no cabe en " + LOADER_SECTORS + " sectores");
+  const ldr = patchLoaderConfig(loader, layout);
+  if (ldr.length > LOADER_SECTORS * SEC) throw new Error("el loader no cabe en " + LOADER_SECTORS + " sectores");
   const game = await buildTrack04(dec[FMEM], table);
   const head = iso(45000, 300, [["1ST_READ.BIN;1", 450000, 1189920]]); head.set(ipBin);
   const t1 = iso(0, 300, []);
   const donor = ascii(DONOR_VOL), vol = ljust(volume, donor.length).subarray(0, donor.length);
   replaceAll(head, donor, vol); replaceAll(t1, donor, vol);
-  set1stReadLen(head, loader.length);
+  set1stReadLen(head, ldr.length);
   const tail = buildNvram(nvramBase, lang, freeplay);
   const t4 = new Uint8Array(LOADER_SECTORS * SEC + game.length + PAD_SECTORS * SEC);
-  t4.set(loader); t4.set(game, LOADER_SECTORS * SEC);
+  t4.set(ldr); t4.set(game, LOADER_SECTORS * SEC);
   const mroms = ROMS.filter((r) => r.name !== FMEM).map((r) => dec[r.name]);
   const files = [
     { name: "disc.gdi", parts: [ascii(GDI)] },
@@ -217,9 +278,13 @@ export async function identify(buf) {
   return c.find((r) => r.sha256 === h) ?? null;
 }
 
-/** Descifra una ROM ya identificada y comprueba el SHA-256 del resultado. */
+/** Descifra una ROM ya identificada y comprueba el SHA-256 del resultado (o la cabecera si es una fmem1 hackeada). */
 export async function decryptRom(spec, enc) {
   const d = decrypt(enc, spec.offset);
-  if ((await sha256(d)) !== spec.decSha256) throw new Error(spec.name + ": el resultado descifrado no coincide con el SHA-256 esperado");
+  if (spec.hacked) {
+    if (!isKofxiFmem(d)) throw new Error(spec.name + ": no parece una ROM de KOF XI (cabecera desconocida)");
+  } else if ((await sha256(d)) !== spec.decSha256) {
+    throw new Error(spec.name + ": el resultado descifrado no coincide con el SHA-256 esperado");
+  }
   return d;
 }

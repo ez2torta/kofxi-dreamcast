@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { identify, decryptRom, buildGdi, ROMS } from "./core.js";
+import { identify, decryptRom, buildGdi, buildTrack04, FMEM, ROMS } from "./core.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [romDir, pyDir] = process.argv.slice(2);
@@ -41,6 +41,60 @@ for (const f of files) {
   const ok = !pyDir || mine === ref;
   bad += !ok;
   console.log("%s %s %d B %s", ok ? (pyDir ? "IGUAL" : "    ") : "DISTINTO", f.name.padEnd(12), f.size, mine);
+}
+// ROM hackeada (como Mad Gear): un cambio fuera de las zonas de conversión se conserva y no exige el SHA del original.
+const table = JSON.parse(readFileSync(join(here, "../dreamcast/gdi-from-rom/dc_conversion.json"), "utf8"));
+{
+  const fm = new Uint8Array(dec[FMEM]);
+  fm[0x200] ^= 1;
+  const img = await buildTrack04(fm, table);
+  const refGame = await buildTrack04(dec[FMEM], table);
+  const off = 0x200 - table.fmem_skip;
+  let diffs = 0;
+  for (let i = 0; i < refGame.length; i++) if (refGame[i] !== img[i]) { diffs++; if (i !== off) bad++; }
+  if (diffs !== 1 || img[off] !== fm[0x200]) { bad++; console.log("FALLO: hack fuera de zona no se conservó"); }
+  else console.log("OK: hack fuera de zona conservado y conversión aplicada");
+  const z = table.zones[0];
+  const badFm = new Uint8Array(dec[FMEM]);
+  badFm[parseInt(z.addr, 16) - 0x8c010000 + table.fmem_skip] ^= 1;
+  let rejected = false;
+  try { await buildTrack04(badFm, table); } catch { rejected = true; }
+  if (!rejected) { bad++; console.log("FALLO: hack incompatible con una zona no se rechazó"); }
+  else console.log("OK: hack incompatible con una zona rechazado");
+}
+// Layout personalizado en el loader: el bloque web_cfg cambia solo lo necesario; los valores por defecto no cambian nada.
+{
+  const loader = new Uint8Array(readFileSync(join(here, "assets/1ST_READ.BIN")));
+  const args = {
+    dec, loader, table,
+    ipBin: new Uint8Array(readFileSync(join(here, "assets/IP.BIN"))),
+    nvramBase: new Uint8Array(readFileSync(join(here, "../dreamcast/gdi-from-rom/nvram_unlocked.bin"))),
+    lang: process.env.LANG_GAME || "en", freeplay: process.env.FREEPLAY !== "0",
+  };
+  const hashOf = async (fs) => Promise.all(fs.map(async (f) => {
+    const h = createHash("sha256"); f.parts.forEach((p) => h.update(p)); return h.digest("hex");
+  }));
+  const same = await buildGdi({ ...args, layout: { choice: [0, 0], custom: [[6,6,6,6,6,6],[6,6,6,6,6,6]] } });
+  if ((await hashOf(same)).join() !== (await hashOf(files)).join()) { bad++; console.log("FALLO: layout por defecto cambió el disco"); }
+  else console.log("OK: layout por defecto no cambia nada");
+  const magic = Buffer.from("KOFXICFG");
+  let pos = -1;
+  const lb = Buffer.from(loader);
+  for (let i = 0; i <= lb.length - 24; i++) {
+    if (!lb.subarray(i, i + 8).equals(magic) || lb[i + 8] !== 1) continue;
+    let s = 0; for (let j = 0; j < 23; j++) s += lb[i + j];
+    if ((s & 255) === lb[i + 23]) pos = i;
+  }
+  const custom = await buildGdi({ ...args, layout: { choice: [8, 9], custom: [[0,1,2,3,4,5],[6,6,6,6,6,6]] } });
+  const t4a = files.find((f) => f.name === "track04.iso").parts[0];
+  const t4c = custom.find((f) => f.name === "track04.iso").parts[0];
+  let sum = 0; for (let i = 0; i < 23; i++) sum += t4c[pos + i];
+  let outside = 0;
+  for (let i = 0; i < t4a.length; i++) if (t4a[i] !== t4c[i] && (i < pos || i >= pos + 24)) outside++;
+  const ok = pos >= 0 && t4c[pos + 9] === 8 && t4c[pos + 10] === 9 &&
+    t4c.subarray(pos + 11, pos + 17).join() === "0,1,2,3,4,5" && (sum & 255) === t4c[pos + 23] && outside === 0;
+  if (!ok) { bad++; console.log("FALLO: parche de layout personalizado incorrecto"); }
+  else console.log("OK: layout personalizado parcheado en el loader");
 }
 console.log(bad ? "FAIL" : pyDir ? "PASS: idéntico al GDI de Python" : "PASS (sin comparar con Python)");
 process.exit(bad ? 1 : 0);
