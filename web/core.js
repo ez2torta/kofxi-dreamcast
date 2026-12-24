@@ -20,8 +20,12 @@ export const FMEM_SPEC = ROMS.find((r) => r.name === FMEM);
 // Orden de presets y botones en layer_data.h (loader); mantener sincronizado si cambia layouts.json.
 export const LAYOUT_NAMES = ["JAPAN", "CHILE", "NEOGEO-CD", "MEXICO", "GUILTY-GEAR", "MEXICO-2", "KOREA", "KOREA-2"];
 export const CUSTOM_BTNS = ["A", "B", "X", "Y", "C", "Z"];
-export const FN_NAMES = ["LP", "HP", "LK", "HK", "E", "NONE", "STOCK"];
-export const DEFAULT_FN = 6;
+// Funciones en el orden de layer_data.h (gen_layer_header.py). Un loader compilado antes de las hotkeys lleva el bloque web_cfg
+// versión 1, con otra numeración y sin las funciones nuevas: loaderFns() dice cuáles admite el binario que se va a usar.
+export const FN_NAMES = ["LP", "HP", "LK", "HK", "E", "HP+LP", "HK+LK", "LP+LK", "HP+HK", "COIN", "NONE", "STOCK"];
+export const DEFAULT_FN = FN_NAMES.indexOf("STOCK");
+export const COIN_FN = FN_NAMES.indexOf("COIN");
+const WEB_CFG_FNS = { 1: ["LP", "HP", "LK", "HK", "E", "NONE", "STOCK"], 2: FN_NAMES };
 
 export async function sha256(buf) {
   const d = await globalThis.crypto.subtle.digest("SHA-256", buf);
@@ -112,8 +116,25 @@ const ljust = (s, n) => ascii(s.padEnd(n, " "));
 const WEB_CFG_MAGIC = ascii("KOFXICFG");
 const WEB_CFG_OFF_CHOICE = 9, WEB_CFG_OFF_CUSTOM = 11, WEB_CFG_LEN = 24;
 
+/** Bloque web_cfg del loader: {pos, fns}, con fns = nombres de función en la numeración de ese binario. */
+function findWebCfg(loader) {
+  let found = null;
+  for (let i = 0; i <= loader.length - WEB_CFG_LEN; i++) {
+    if (loader[i] !== WEB_CFG_MAGIC[0] || !eq(loader, i, WEB_CFG_MAGIC) || !WEB_CFG_FNS[loader[i + 8]]) continue;
+    let sum = 0;
+    for (let j = 0; j < WEB_CFG_LEN - 1; j++) sum += loader[i + j];
+    if ((sum & 255) !== loader[i + WEB_CFG_LEN - 1]) continue;
+    if (found) throw new Error("el loader tiene más de un bloque de configuración web");
+    found = { pos: i, fns: WEB_CFG_FNS[loader[i + 8]] };
+  }
+  if (!found) throw new Error("el loader no tiene bloque de configuración web");
+  return found;
+}
+/** Nombres de las funciones de botón que admite este loader. */
+export const loaderFns = (loader) => findWebCfg(loader).fns;
+
 /** Parchea en el loader el layout inicial de P1/P2 y CUSTOM 1/2 (bloque web_cfg de menu_draw.h). */
-function patchLoaderConfig(loader, cfg) {
+export function patchLoaderConfig(loader, cfg) {
   if (!cfg) return loader;
   const { choice, custom } = cfg;
   if (!Array.isArray(choice) || choice.length !== 2 || !Array.isArray(custom) || custom.length !== 2)
@@ -125,22 +146,18 @@ function patchLoaderConfig(loader, cfg) {
     for (const v of slot)
       if (!Number.isInteger(v) || v < 0 || v > DEFAULT_FN) throw new Error("función de botón inválida");
   }
-  let pos = -1;
-  for (let i = 0; i <= loader.length - WEB_CFG_LEN; i++) {
-    if (loader[i] !== WEB_CFG_MAGIC[0] || !eq(loader, i, WEB_CFG_MAGIC) || loader[i + 8] !== 1) continue;
-    let sum = 0;
-    for (let j = 0; j < WEB_CFG_LEN - 1; j++) sum += loader[i + j];
-    if ((sum & 255) !== loader[i + WEB_CFG_LEN - 1]) continue;
-    if (pos !== -1) throw new Error("el loader tiene más de un bloque de configuración web");
-    pos = i;
-  }
-  if (pos < 0) throw new Error("el loader no tiene bloque de configuración web");
+  const { pos, fns } = findWebCfg(loader);
+  const code = (v) => {
+    const c = fns.indexOf(FN_NAMES[v]);
+    if (c < 0) throw new Error("este loader no admite la función " + FN_NAMES[v]);
+    return c;
+  };
   const out = new Uint8Array(loader);
   out[pos + WEB_CFG_OFF_CHOICE] = choice[0];
   out[pos + WEB_CFG_OFF_CHOICE + 1] = choice[1];
   for (let s = 0; s < 2; s++)
     for (let b = 0; b < CUSTOM_BTNS.length; b++)
-      out[pos + WEB_CFG_OFF_CUSTOM + s * CUSTOM_BTNS.length + b] = custom[s][b];
+      out[pos + WEB_CFG_OFF_CUSTOM + s * CUSTOM_BTNS.length + b] = code(custom[s][b]);
   let sum = 0;
   for (let i = 0; i < WEB_CFG_LEN - 1; i++) sum += out[pos + i];
   out[pos + WEB_CFG_LEN - 1] = sum & 255;

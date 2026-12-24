@@ -12,7 +12,7 @@ all: build/1ST_READ.BIN
 include $(KOS_BASE)/Makefile.rules
 layer_data.h: gen_layer_header.py ../button-layer/layer.py ../button-layer/layouts.json
 	python3 -I gen_layer_header.py $@
-main.o: main.c apply_layer.h layer_data.h madgear_opt.h $(wildcard madgear_data.h) menu_draw.h layout_store.h vmu_io.h
+main.o: main.c apply_layer.h layer_data.h madgear_opt.h $(wildcard madgear_data.h) menu_draw.h layout_store.h vmu_io.h vmu_logo.h
 	kos-cc $(CFLAGS) -c main.c -o $@
 # La portada se convierte desde assets/cover_src.jpg (necesita Pillow). Sin Pillow ni fuente, el loader se compila sin portada.
 cover.o: $(wildcard assets/cover_src.jpg) make_cover.py

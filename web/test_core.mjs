@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { identify, decryptRom, buildGdi, buildTrack04, FMEM, ROMS } from "./core.js";
+import { identify, decryptRom, buildGdi, buildTrack04, patchLoaderConfig, loaderFns, FN_NAMES, DEFAULT_FN, COIN_FN, FMEM, ROMS } from "./core.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [romDir, pyDir] = process.argv.slice(2);
@@ -74,27 +74,44 @@ const table = JSON.parse(readFileSync(join(here, "../dreamcast/gdi-from-rom/dc_c
   const hashOf = async (fs) => Promise.all(fs.map(async (f) => {
     const h = createHash("sha256"); f.parts.forEach((p) => h.update(p)); return h.digest("hex");
   }));
-  const same = await buildGdi({ ...args, layout: { choice: [0, 0], custom: [[6,6,6,6,6,6],[6,6,6,6,6,6]] } });
+  const same = await buildGdi({ ...args, layout: { choice: [0, 0], custom: [Array(6).fill(DEFAULT_FN), Array(6).fill(DEFAULT_FN)] } });
   if ((await hashOf(same)).join() !== (await hashOf(files)).join()) { bad++; console.log("FALLO: layout por defecto cambió el disco"); }
   else console.log("OK: layout por defecto no cambia nada");
   const magic = Buffer.from("KOFXICFG");
   let pos = -1;
   const lb = Buffer.from(loader);
   for (let i = 0; i <= lb.length - 24; i++) {
-    if (!lb.subarray(i, i + 8).equals(magic) || lb[i + 8] !== 1) continue;
+    if (!lb.subarray(i, i + 8).equals(magic) || (lb[i + 8] !== 1 && lb[i + 8] !== 2)) continue;
     let s = 0; for (let j = 0; j < 23; j++) s += lb[i + j];
     if ((s & 255) === lb[i + 23]) pos = i;
   }
-  const custom = await buildGdi({ ...args, layout: { choice: [8, 9], custom: [[0,1,2,3,4,5],[6,6,6,6,6,6]] } });
+  const custom = await buildGdi({ ...args, layout: { choice: [8, 9], custom: [[0, 1, 2, 3, 4, FN_NAMES.indexOf("NONE")], Array(6).fill(DEFAULT_FN)] } });
   const t4a = files.find((f) => f.name === "track04.iso").parts[0];
   const t4c = custom.find((f) => f.name === "track04.iso").parts[0];
   let sum = 0; for (let i = 0; i < 23; i++) sum += t4c[pos + i];
   let outside = 0;
   for (let i = 0; i < t4a.length; i++) if (t4a[i] !== t4c[i] && (i < pos || i >= pos + 24)) outside++;
   const ok = pos >= 0 && t4c[pos + 9] === 8 && t4c[pos + 10] === 9 &&
-    t4c.subarray(pos + 11, pos + 17).join() === "0,1,2,3,4,5" && (sum & 255) === t4c[pos + 23] && outside === 0;
+    t4c.subarray(pos + 11, pos + 17).join() === "0,1,2,3,4," + loaderFns(loader).indexOf("NONE") && (sum & 255) === t4c[pos + 23] && outside === 0;
   if (!ok) { bad++; console.log("FALLO: parche de layout personalizado incorrecto"); }
   else console.log("OK: layout personalizado parcheado en el loader");
+}
+// Bloque web_cfg versión 1 (loader anterior a las hotkeys) y 2, sobre binarios sintéticos.
+{
+  const mk = (ver, stock) => {
+    const b = new Uint8Array(64); b.set(Buffer.from("KOFXICFG"), 20); b[28] = ver; b.fill(stock, 31, 43);
+    b[43] = b.subarray(20, 43).reduce((s, x) => s + x, 0) & 255; return b;
+  };
+  const all = [[5, 6, 7, 8, COIN_FN, 4], Array(6).fill(DEFAULT_FN)], check = (c, m) => { if (!c) { bad++; console.log("FALLO: " + m); } };
+  const v2 = patchLoaderConfig(mk(2, 11), { choice: [8, 0], custom: all });
+  check(v2.subarray(31, 37).join() === "5,6,7,8,9,4" && v2.subarray(37, 43).every((x) => x === 11), "versión 2: hotkeys y COIN");
+  check((v2.subarray(20, 43).reduce((s, x) => s + x, 0) & 255) === v2[43], "versión 2: suma");
+  let rejected = false;
+  try { patchLoaderConfig(mk(1, 6), { choice: [8, 0], custom: all }); } catch { rejected = true; }
+  check(rejected, "versión 1 debía rechazar las funciones nuevas");
+  const v1 = patchLoaderConfig(mk(1, 6), { choice: [8, 0], custom: [[0, 1, 2, 3, 4, FN_NAMES.indexOf("NONE")], Array(6).fill(DEFAULT_FN)] });
+  check(v1.subarray(31, 43).join() === "0,1,2,3,4,5,6,6,6,6,6,6", "versión 1: numeración antigua");
+  console.log("bloque web_cfg del loader publicado: " + (loaderFns(new Uint8Array(readFileSync(join(here, "assets/1ST_READ.BIN")))).includes("COIN") ? "con" : "sin") + " hotkeys/COIN");
 }
 console.log(bad ? "FAIL" : pyDir ? "PASS: idéntico al GDI de Python" : "PASS (sin comparar con Python)");
 process.exit(bad ? 1 : 0);

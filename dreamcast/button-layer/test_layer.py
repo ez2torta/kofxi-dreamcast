@@ -32,6 +32,7 @@ class Sh4:
         self.m = mem              # dict addr -> byte
         self.r = [0] * 16
         self.t = 0
+        self.sr = 0x40000000
 
     def rd(self, a, n):
         return int.from_bytes(bytes(self.m.get(a + i, 0) for i in range(n)), "little")
@@ -48,6 +49,19 @@ class Sh4:
         npc = pc + 2
         if top == 0xD:                                   # mov.l @(d8*4,PC),Rn
             r[n] = self.rd(((pc & ~3) + 4) + (op & 0xFF) * 4, 4)
+        elif top == 0x9:                                 # mov.w @(d8*2,PC),Rn
+            v = self.rd(pc + 4 + (op & 0xFF) * 2, 2)
+            r[n] = (v - 65536 if v & 0x8000 else v) & 0xFFFFFFFF
+        elif top == 0x3 and d == 0x8:                    # sub
+            r[n] = (r[n] - r[mm]) & 0xFFFFFFFF
+        elif op & 0xF0FF == 0x4029:                      # shlr16
+            r[n] >>= 16
+        elif op & 0xF0FF == 0x0002:                      # stc sr,Rn
+            r[n] = self.sr
+        elif op & 0xF0FF == 0x400E:                      # ldc Rn,sr
+            self.sr = r[n]
+        elif op >> 8 == 0xCB:                            # or #imm,R0
+            r[0] |= op & 0xFF
         elif top == 0x5:                                 # mov.l @(d*4,Rm),Rn
             r[n] = self.rd(r[mm] + d * 4, 4)
         elif top == 0xE:                                 # mov #imm,Rn
@@ -71,6 +85,8 @@ class Sh4:
             r[0] = (v - 256 if v & 0x80 else v) & 0xFFFFFFFF
         elif op & 0xF0FF == 0x0029:                      # movt Rn
             r[n] = self.t
+        elif top == 0x3 and d == 0x0:                    # cmp/eq Rm,Rn
+            self.t = int(r[n] == r[mm])
         elif top == 0x3 and d == 0x2:                    # cmp/hs Rm,Rn
             self.t = int(r[n] >= r[mm])
         elif top == 0x3 and d == 0x6:                    # cmp/hi Rm,Rn
@@ -156,17 +172,29 @@ HI, LO = 0xC0, 0xA0            # umbrales del juego (en BSS; los fija el propio 
 PTR = 0x8C700000               # puntero a la respuesta (resp+8): R en +2, L en +3
 
 
+COIN_POOL = 0x8C0F4C24         # donde el juego guarda el literal 0xA0600280 (según docs/research/runtime/...-senkosp-reuse-...md)
+
+
+def put_coin_site(put):
+    """El sitio de la lectura de moneda tal como lo deja el port: mov.l @(d,PC),r1 ; mov #15,r0 ; literal 0xA0600280."""
+    a = L.COIN_INSN - 2
+    put(a, struct.pack("<H", 0xD100 | (COIN_POOL - ((a + 4) & ~3)) // 4))
+    put(L.COIN_INSN, L.COIN_INSN_DC)
+    put(COIN_POOL, struct.pack("<I", L.COIN_REG))
+
+
 def fake_image(tables, cheat_mask=0):
     """Memoria con el código parcheado sobre las instrucciones originales del hook."""
     mem = {}
     def put(a, data):
         for i, b in enumerate(data):
             mem[a + i] = b
+    put_coin_site(put)
     put(L.HOOK_ADDR, L.HOOK_ORIG)
     put(L.HOOK_POOL, struct.pack("<I", 0xFFFF0000))
     for a, orig in L.TRIG_LITERALS.items():
         put(a, orig)
-    for addr, data in L.build_patches(tables, cheat_mask).items():
+    for addr, data in L.build_patches(tables, cheat_mask, COIN_POOL).items():
         put(addr, data)
     mem[L.THR_ADDR], mem[L.THR_ADDR + 1] = HI, LO
     return mem
@@ -179,6 +207,7 @@ def run_hook(mem, raw, port, lv=0, rv=0, st_l=0, st_r=0):
     slot = port * L.PORT_SLOT
     cpu.wr(cpu.r[15] + 8, 4, slot)       # el juego pasa el hueco de dispositivo (0, 6, 12, 18), no el puerto
     cpu.r[2] = PTR
+    cpu.wr(PTR, 2, raw)                  # la rutina de reset mira la palabra cruda en memoria
     cpu.wr(PTR + 3, 1, lv)
     cpu.wr(PTR + 2, 1, rv)
     cpu.wr(L.THR_ADDR + 2 + slot, 1, st_l)
@@ -274,7 +303,7 @@ class Layer(unittest.TestCase):
 
     # ---- cheats por frame ----
     def test_cheat_capacity(self):
-        self.assertEqual(L.CHEAT_MAX_RECORDS, (L.CHEAT_END - L.CHEAT_RECORDS_ADDR - 4) // 8)
+        self.assertEqual(L.CHEAT_RECORDS_ADDR + L.CHEAT_MAX_RECORDS * 8 + 4, L.RESET_ADDR)     # tras el terminador va el reset y luego la moneda
         self.assertLessEqual(len(L.cheat_records((1 << len(L.CHEATS)) - 1)), L.CHEAT_MAX_RECORDS)
         self.assertEqual(L.CHEAT_ADDR % 4, 0)
 
@@ -305,7 +334,7 @@ class Layer(unittest.TestCase):
 
     def test_each_cheat_writes_exactly_its_records(self):
         STACK = set(range(0x8C800000, 0x8C800010))      # pila y entradas que escribe la propia prueba (no el stub)
-        STACK |= {PTR + 2, PTR + 3, L.THR_ADDR + 2, L.THR_ADDR + 2 + L.STATE_R_OFF}
+        STACK |= {PTR, PTR + 1, PTR + 2, PTR + 3, L.THR_ADDR + 2, L.THR_ADDR + 2 + L.STATE_R_OFF}
         for i, (name, _) in enumerate(L.CHEATS):
             mem, before, _, _ = self.run_cheats(1 << i)
             exp = {}
@@ -316,6 +345,7 @@ class Layer(unittest.TestCase):
             for a, b in exp.items():
                 self.assertEqual(mem.get(a, 0), b, (name, hex(a)))
             extra = {a for a in mem if a not in before and a not in exp and a not in STACK}
+            extra -= {L.RESET_STATE + k for k in range(4)}          # estado de la rutina de reset, no es un cheat
             self.assertEqual(extra, set(), name)
             changed = {a for a in before if mem[a] != before[a] and a not in exp}
             self.assertEqual(changed, set(), name)
@@ -484,6 +514,280 @@ class Layer(unittest.TestCase):
             if op >> 12 == 0xD and ((a & ~3) + 4 + (op & 0xFF) * 4) == L.HOOK_POOL:
                 loaders.append(hex(a))
         self.assertEqual(loaders, [hex(L.HOOK_ADDR)])
+
+
+def base_game_image():
+    """Imagen mínima del juego del port: gancho, literales de gatillo y el sitio de la moneda con la constante `mov #15,r0`."""
+    img = bytearray(L.PAYLOAD_LEN)
+    off = lambda a: a - L.LOAD_BASE
+    for a, orig in L.TRIG_LITERALS.items():
+        img[off(a):off(a) + 4] = orig
+    img[off(L.HOOK_ADDR):off(L.HOOK_ADDR) + 6] = L.HOOK_ORIG
+    img[off(L.HOOK_POOL):off(L.HOOK_POOL) + 4] = bytes.fromhex("0000ffff")
+    def put(a, data):
+        img[off(a):off(a) + len(data)] = data
+    put_coin_site(put)
+    return img
+
+
+class Coin(unittest.TestCase):
+    """Función COIN: el juego lee la moneda de 0xA0600280 (JAMMA), no del mando. Ver el docstring de layer.py."""
+    Z_COIN = {"Z": "COIN", "A": "LK"}
+    A_COIN = {"A": "COIN", "X": "LP"}
+    BIT_Z, BIT_A = 1 << 8, 1 << 2
+
+    def coin_byte(self, mem):
+        """Lo que lee el juego: mov.l @(d,PC),r1 ; mov.b @r1,r0 en el sitio ya parcheado."""
+        cpu = Sh4(mem)
+        cpu.run(L.COIN_INSN - 2, L.COIN_INSN + 2)
+        return cpu.r[0]
+
+    def test_routine_fits_and_encodes(self):
+        self.assertEqual(len(L.build_coin_routine()), 60)
+        self.assertEqual(L.COIN_ADDR % 4, 0)
+        self.assertLessEqual(L.COIN_ADDR + 60, L.CHEAT_END)
+        self.assertEqual(L.COIN_WORD % 4, 0)
+        self.assertLessEqual(L.COIN_WORD + 4, L.STUB_END)
+        self.assertGreaterEqual(L.COIN_WORD, L.STUB_ADDR + L.TAB_OFF + 2 * L.TABLE_SIZE)      # no pisa las tablas
+        self.assertGreaterEqual(L.CHEAT_MAX_RECORDS, len(L.cheat_records((1 << len(L.CHEATS)) - 1)))
+        # el stub salta a la rutina de moneda; la rutina encadena a cheats o al juego
+        self.assertIn(struct.pack("<I", L.COIN_ADDR), L.build_stub(coin=True)[0])
+        self.assertNotIn(struct.pack("<I", L.COIN_ADDR), L.build_stub()[0])
+        self.assertEqual(len(L.build_stub(coin=True)[0]), len(L.build_stub()[0]))
+        self.assertEqual(L.build_coin_routine()[-4:], struct.pack("<I", L.RESET_ADDR))
+        self.assertEqual(L.build_coin_routine(cheats=True)[-4:], struct.pack("<I", L.CHEAT_ADDR))
+        self.assertEqual(L.build_coin_routine()[-8:-4], struct.pack("<I", L.COIN_WORD))
+
+    def test_table_forces_d_high_and_flags_coin(self):
+        t = L.table_for(self.Z_COIN)
+        self.assertTrue(L.table_has_coin(t))
+        self.assertFalse(L.table_has_coin(L.table_for(L.LAYOUTS["japan"])))
+        self.assertFalse(L.table_has_coin(bytes(L.TABLE_SIZE)))
+        self.assertEqual(struct.unpack_from("<H", t)[0], self.BIT_Z | self.BIT_A | L.COIN_BIT)
+        for raw in (0xFFFF, 0xF7FF, 0x0000, 0xFEFF, 0xF6FF):
+            out = L.remap_raw(raw, t)
+            self.assertEqual(out & L.COIN_BIT == 0, raw & self.BIT_Z == 0)       # D solo baja si se pulsa el botón de la moneda
+
+    def test_stub_sets_the_coin_byte_per_port(self):
+        for cheats in (0, 0b11):
+            lay = {0: self.Z_COIN, 1: self.A_COIN}
+            mem = fake_image(lay, cheats)
+            tabs = {p: L.table_for(lay[p]) for p in (0, 1)}
+            self.assertEqual(self.coin_byte(mem), L.COIN_IDLE)                    # reposo: sin moneda
+            def hook(raw, port):
+                w, r2 = run_hook(mem, raw, port)
+                self.assertEqual(w, 0xFFFF0000 | L.remap_raw(raw, tabs[port & 1]))   # la palabra sale igual que sin moneda
+                self.assertEqual(r2, PTR)
+                return self.coin_byte(mem)
+            self.assertEqual(hook(0xFFFF & ~self.BIT_Z, 0), 0x0E)                 # P1 pulsa Z: moneda 1P (bit 0 a 0)
+            self.assertEqual(hook(0xFFFF, 0), 0x0F)                               # suelta
+            self.assertEqual(hook(0xFFFF & ~self.BIT_A, 1), 0x0D)                 # P2 pulsa A: moneda 2P (bit 1 a 0)
+            self.assertEqual(hook(0xFFFF & ~self.BIT_Z, 0), 0x0C)                 # las dos a la vez
+            self.assertEqual(hook(0xFFFF, 1), 0x0E)                               # P2 suelta, P1 sigue
+            self.assertEqual(hook(0xFFFF, 0), 0x0F)
+            # C y D no tienen moneda (hueco 12 y 18) aunque usen la tabla de A y B
+            self.assertEqual(hook(0xFFFF & ~self.BIT_Z, 2), 0x0F)
+            self.assertEqual(hook(0xFFFF & ~self.BIT_A, 3), 0x0F)
+            # un botón que no es el de la moneda no la inserta
+            self.assertEqual(hook(0xFFFF & ~self.BIT_A, 0), 0x0F)                 # P1: A = LK
+            self.assertEqual(hook(0xFFFF & ~(1 << 10), 1), 0x0F)                  # P2: X = LP
+
+    def test_port_without_coin_ignores_a_spurious_d(self):
+        # P2 sin COIN en su tabla: un mando que informe D a 0 no puede insertar moneda
+        lay = {0: self.Z_COIN, 1: {"A": "LK"}}
+        mem = fake_image(lay)
+        run_hook(mem, 0xFFFF & ~L.COIN_BIT, 1)
+        self.assertEqual(self.coin_byte(mem), L.COIN_IDLE)
+        run_hook(mem, 0xFFFF & ~L.COIN_BIT, 0)           # P1 sí tiene COIN pero D lo fuerza a 1 la tabla: tampoco
+        self.assertEqual(self.coin_byte(mem), L.COIN_IDLE)
+
+    def test_triggers_can_be_the_coin(self):
+        # L actúa como Z (si la tabla tiene Z): con Z = COIN, L inserta moneda; R es C (E en este layout)
+        lay = {0: {"Z": "COIN", "C": "E"}}
+        mem = fake_image(lay)
+        run_hook(mem, 0xFFFF, 0, lv=0xFF)
+        self.assertEqual(self.coin_byte(mem), 0x0E)
+        run_hook(mem, 0xFFFF, 0, lv=0)
+        self.assertEqual(self.coin_byte(mem), 0x0F)
+
+    def test_cheats_and_coin_both_run(self):
+        mem = fake_image({0: self.Z_COIN}, 1)             # cheat 0 = TIME STOP (0x8C35AB38 = 0x10)
+        run_hook(mem, 0xFFFF & ~self.BIT_Z, 0)
+        self.assertEqual(self.coin_byte(mem), 0x0E)
+        self.assertEqual(bytes(mem[0x8C35AB38 + k] for k in range(4)), bytes.fromhex("10000000"))
+
+    def test_registers_preserved(self):
+        mem = fake_image({0: self.Z_COIN})
+        cpu = Sh4(mem)
+        cpu.r[15], cpu.r[2], cpu.r[0] = 0x8C800000, PTR, 0xFFFF & ~self.BIT_Z
+        cpu.wr(cpu.r[15] + 8, 4, 0)
+        cpu.run(L.HOOK_ADDR, L.HOOK_RET)
+        self.assertEqual(cpu.r[2], PTR)
+        self.assertEqual(cpu.rd(cpu.r[15], 4), 0xFFFF0000 | L.remap_raw(0xFFFF & ~self.BIT_Z, L.table_for(self.Z_COIN)))
+
+    def test_no_coin_leaves_the_game_alone(self):
+        lay = {0: L.LAYOUTS["japan"], 1: L.LAYOUTS["chile"]}
+        p = L.build_patches(lay, 0b11)
+        for a in (L.COIN_ADDR, L.COIN_WORD, L.COIN_INSN, COIN_POOL):
+            self.assertNotIn(a, p)
+        self.assertEqual(L.build_stub(cheats=True), L.build_stub(coin=False, cheats=True))
+        mem = fake_image(lay, 0b11)
+        self.assertEqual(self.coin_byte(mem), 0x0F)                       # sigue leyendo la constante del port (mov #15,r0)
+        self.assertEqual(bytes(mem[L.COIN_INSN + k] for k in range(2)), L.COIN_INSN_DC)
+
+    def test_coin_needs_the_game_site(self):
+        with self.assertRaises(ValueError):
+            L.build_patches({0: self.Z_COIN})
+
+    def test_find_coin_pool(self):
+        img = base_game_image()
+        self.assertEqual(L.find_coin_pool(img), COIN_POOL)
+        self.assertEqual(L.coin_site(img), COIN_POOL)
+        off = lambda a: a - L.LOAD_BASE
+        bad = bytearray(img); bad[off(COIN_POOL)] ^= 1                           # literal distinto
+        self.assertIsNone(L.find_coin_pool(bad))
+        with self.assertRaises(SystemExit):
+            L.coin_site(bad)
+        bad = bytearray(img); bad[off(L.COIN_INSN - 2) + 1] = 0xD2               # carga otro registro (r2): no vale
+        self.assertIsNone(L.find_coin_pool(bad))
+        bad = bytearray(img); bad[off(L.COIN_INSN):off(L.COIN_INSN) + 2] = L.COIN_INSN_AW   # ya parcheado / AW
+        with self.assertRaises(SystemExit):
+            L.coin_site(bad)
+        far = bytearray(img)                                                       # la carga está fuera de los 64 B de búsqueda
+        far[off(L.COIN_INSN - 2):off(L.COIN_INSN)] = bytes(2)
+        a = L.COIN_INSN - L.COIN_SCAN - 4
+        far[off(a):off(a) + 2] = struct.pack("<H", 0xD100 | (COIN_POOL - ((a + 4) & ~3)) // 4)
+        self.assertIsNone(L.find_coin_pool(far))
+
+    def test_apply_and_unpatch_roundtrip(self):
+        import tempfile
+        img = base_game_image()
+        base = bytes(img)
+        d = tempfile.mkdtemp()
+        src, out = os.path.join(d, "in.iso"), os.path.join(d, "out.iso")
+        open(src, "wb").write(base)
+        self.assertEqual(L.main(["apply", "--src", src, "--out", out, "--p1", "none", "--p1-coin", "Z", "--p2", "none", "--p2-coin", "A"]), 0)
+        got = bytearray(open(out, "rb").read())
+        off = lambda a: a - L.LOAD_BASE
+        self.assertEqual(bytes(got[off(L.COIN_INSN):off(L.COIN_INSN) + 2]), L.COIN_INSN_AW)
+        self.assertEqual(struct.unpack_from("<I", got, off(COIN_POOL))[0], L.COIN_WORD)
+        self.assertEqual(got[off(L.COIN_WORD)], L.COIN_IDLE)
+        self.assertEqual(bytes(got[off(L.COIN_ADDR):off(L.COIN_ADDR) + 60]), L.build_coin_routine())
+        L.unpatch(got)
+        self.assertEqual(bytes(got), base)
+        with self.assertRaises(SystemExit):              # un GDI ya parcheado no vuelve a parchearse
+            L.check_original(bytearray(open(out, "rb").read()))
+
+    def test_cli_coin_replaces_a_mapped_button(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        src = os.path.join(d, "in.iso"); open(src, "wb").write(base_game_image())
+        # sobre un layout de 6 botones (japan), COIN en un botón ya mapeado lo sustituye y cabe
+        self.assertEqual(L.main(["apply", "--src", src, "--out", os.path.join(d, "o.iso"), "--p1", "japan", "--p1-coin", "Z"]), 0)
+
+    @unittest.skipUnless(os.environ.get("KOFXI_TRACK04"), "sin GDI local")
+    def test_real_gdi_coin_site(self):
+        """En el juego real: el sitio de la moneda es el esperado y, ya parcheado, el juego lee el byte del stub."""
+        with open(os.environ["KOFXI_TRACK04"], "rb") as f:
+            img = bytearray(f.read())
+        L.check_original(img)
+        pool = L.coin_site(img)
+        lay = {0: self.Z_COIN, 1: self.A_COIN}
+        lo, hi = 0x8C0F4B80, 0x8C0F4C40
+        mem = {lo + i: b for i, b in enumerate(img[lo - L.LOAD_BASE:hi - L.LOAD_BASE])}
+        for i in range(L.HOOK_ADDR, L.HOOK_POOL + 4):    # el código real alrededor del gancho
+            mem[i] = img[i - L.LOAD_BASE]
+        for a, d in L.build_patches(lay, 0, pool).items():
+            for i, b in enumerate(d):
+                mem[a + i] = b
+        mem[L.THR_ADDR], mem[L.THR_ADDR + 1] = HI, LO
+        self.assertEqual(self.coin_byte(mem), L.COIN_IDLE)
+        run_hook(mem, 0xFFFF & ~self.BIT_Z, 0)
+        self.assertEqual(self.coin_byte(mem), 0x0E)
+        run_hook(mem, 0xFFFF & ~self.BIT_A, 1)
+        self.assertEqual(self.coin_byte(mem), 0x0C)
+        patched = bytearray(img)
+        for a, d in L.build_patches(lay, 0, pool).items():
+            patched[a - L.LOAD_BASE:a - L.LOAD_BASE + len(d)] = d
+        L.unpatch(patched)
+        self.assertEqual(bytes(patched), bytes(img))
+
+
+class Hotkeys(unittest.TestCase):
+    def test_one_button_two_attacks(self):
+        both = {"HP+LP": ("HP", "LP"), "HK+LK": ("HK", "LK"), "LP+LK": ("LP", "LK"), "HP+HK": ("HP", "HK")}
+        for fn, parts in both.items():
+            self.assertEqual(L.FUNC_OUT[fn], L.FUNC_OUT[parts[0]] | L.FUNC_OUT[parts[1]])
+            for btn, src in L.SRC.items():
+                mem = fake_image({0: {btn: fn}, 1: {btn: fn}})
+                for port in (0, 1):
+                    out, _ = run_hook(mem, 0xFFFF & ~src, port)
+                    self.assertEqual(out, 0xFFFF0000 | (0xFFFF & ~L.FUNC_OUT[fn]), (fn, btn, port))
+
+    def test_hotkeys_and_coin_on_any_button(self):
+        for coin in L.SRC:
+            lay = dict(zip([b for b in L.SRC if b != coin], ("HP+LP", "HK+LK", "LP+LK", "HP+HK", "E")))
+            lay[coin] = "COIN"
+            mem = fake_image({0: lay})
+            run_hook(mem, 0xFFFF & ~L.SRC[coin], 0)
+            self.assertEqual(mem[L.COIN_WORD], 0x0E, coin)
+            run_hook(mem, 0xFFFF, 0)
+            self.assertEqual(mem[L.COIN_WORD], L.COIN_IDLE)
+
+
+class Reset(unittest.TestCase):
+    """START+A+B+X+Y durante 1 s en el puerto A -> syscall 0x8C0000E0 con r4 = 1."""
+    MENU = 0x8C000800
+    HELD = 0xFFFF & ~L.RESET_MASK
+
+    def poll(self, mem, raw, now, port=0):
+        """Un sondeo; True si saltó al menú de la consola."""
+        cpu = Sh4(mem)
+        cpu.r[15], cpu.r[2], cpu.r[0] = 0x8C800000, PTR, raw
+        cpu.wr(cpu.r[15] + 8, 4, port * L.PORT_SLOT)
+        cpu.wr(PTR, 4, raw)
+        cpu.wr(L.RESET_TCNT, 4, now & 0xFFFFFFFF)
+        cpu.wr(L.RESET_VEC, 4, self.MENU)
+        pc = L.HOOK_ADDR
+        for _ in range(3000):
+            if pc == self.MENU:
+                self.assertEqual(cpu.r[4], 1)
+                self.assertEqual(cpu.sr & 0xF0, 0xF0)
+                return True
+            if pc == L.HOOK_RET:
+                self.assertEqual(cpu.r[2], PTR)
+                return False
+            pc = cpu.step(pc)
+        self.fail("no terminó")
+
+    def images(self):
+        full = (1 << len(L.CHEATS)) - 1
+        return [fake_image(t, m) for t in ({}, {0: {"Z": "COIN"}}, {0: L.LAYOUTS["alt"], 1: {"A": "COIN"}}) for m in (0, full)]
+
+    def test_one_second(self):
+        for start in (0xFFFF0000, 5000):                 # 5000: el contador da la vuelta durante la pulsación
+            for mem in self.images():
+                fired = [f for f in range(120) if self.poll(mem, self.HELD, start - f * 13021)]     # 60 Hz
+                self.assertAlmostEqual(fired[0] / 60, 1.0, delta=0.05)
+
+    def test_release_restarts_and_other_buttons_do_nothing(self):
+        for mem in self.images():
+            t = 0xF0000000
+            for f in range(400):                         # se suelta un botón cada 50 sondeos (0,83 s)
+                raw = self.HELD | (L.SRC["A"] if f % 50 == 0 else 0)
+                self.assertFalse(self.poll(mem, raw, t - f * 13021))
+            for bit in (8, 2, 4, 0x200, 0x400):          # falta uno de los cinco
+                for f in range(150):
+                    self.assertFalse(self.poll(mem, self.HELD | bit, t - f * 13021))
+
+    def test_player2_neither_triggers_nor_cancels(self):
+        for mem in self.images():
+            self.assertFalse(any(self.poll(mem, self.HELD, 0xF0000000 - f * 13021, 1) for f in range(200)))
+            got = False
+            for f in range(100):
+                got = got or self.poll(mem, self.HELD, 0xE0000000 - f * 13021, 0)
+                self.assertFalse(self.poll(mem, 0xFFFF, 0xE0000000 - f * 13021, 1))
+            self.assertTrue(got)
 
 
 class LayoutsJson(unittest.TestCase):
