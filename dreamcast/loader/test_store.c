@@ -18,7 +18,7 @@ static int try_load(const unsigned char *f, int n, int *want_ch, unsigned char w
 }
 
 int main(void) {
-    int ch[2] = {1, LAYER_N_LAYOUTS + 1};
+    int ch[2] = {1, 0};
     unsigned char cu[N_CUSTOM][LAYER_N_BTN], blob[LS_SIZE], f[LS_FILE_SIZE], t[LS_FILE_SIZE];
     for (int i = 0; i < N_CUSTOM; i++) for (int j = 0; j < LAYER_N_BTN; j++) cu[i][j] = (unsigned char)((i * 3 + j) % (LAYER_FN_DEFAULT + 1));
     ls_pack(ch, cu, blob); to_file(blob, f);
@@ -49,10 +49,16 @@ int main(void) {
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "choice[1] fuera de rango");
     memcpy(t, f, sizeof t); t[LS_HDR] = LAYER_FN_DEFAULT + 1; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "función inválida");
-    memcpy(t, f, sizeof t); t[5] = LAYER_N_LAYOUTS + 1; fix_sum(t);
-    CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otra lista de predefinidos");
-    memcpy(t, f, sizeof t); t[4] = 2; fix_sum(t);
+    memcpy(t, f, sizeof t); t[5] = 1; fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "byte reservado distinto de 0");
+    memcpy(t, f, sizeof t); t[4] = 5; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otra versión");
+    memcpy(t, f, sizeof t); t[4] = 3; fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "versión 3 (otra numeración de funciones) rechazada entera");
+    memcpy(t, f, sizeof t); t[4] = 2; fix_sum(t);       /* la versión 2 tenía predefinidos: su choice significaba otra cosa */
+    CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "versión 2 (con predefinidos) rechazada entera");
+    memcpy(t, f, sizeof t); t[4] = 1; fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "versión 1 rechazada entera");
     memcpy(t, f, sizeof t); t[6] = N_CUSTOM + 1; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otro número de slots");
 

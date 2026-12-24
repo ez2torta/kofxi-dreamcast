@@ -7,7 +7,7 @@ Sigue el patrón de senkosp2dreamcast (`loader/main.c`, `kit/loader/handoff.S`):
 un menú, el juego se lee a RAM alta y `handoff.S` lo copia a `0x8C010000` y salta. El menú es de texto
 (fuente de la BIOS) con la portada abajo a la izquierda. El Makefile la convierte desde `assets/cover_src.jpg` (Pillow);
 sin ese archivo o sin Pillow el loader se compila sin portada. La capa de `../button-layer/layer.py` se aplica **a la copia en RAM**;
-el disco no se parchea. Con ambos puertos en PORT no se toca ni un byte.
+el disco no se parchea. El parche se aplica siempre (lleva el reset).
 
 ```sh
 source tools/kos/environ.sh
@@ -31,17 +31,22 @@ Probado: carga y arranca en Flycast y, sin menú (`LOADER_MENU=0`), en una conso
 El menú completo y los cheats no tienen validación registrada en consola. El guardado en la VMU funcionó en consola según un reporte de tercero
 relatado el 27-nov ([informe](../../docs/research/runtime/dreamcast-vmu-ranuras-2026-11-27.md)); los cambios de ese informe están sin probar en consola.
 
-Menú: por jugador JAPAN (defecto) / CHILE / NEOGEO-CD / MEXICO / CUSTOM 1-2 (`A` edita un CUSTOM: A,B,X,Y,C,Z -> LP,HP,LK,HK,E,NONE,STOCK).
-Los gatillos siguen en E. Los CUSTOM no se guardan. Pruebas de host: `test_apply.c`, `test_builder.py`.
+Menú: solo slots CUSTOM, por jugador (P1 = CUSTOM 1 y P2 = CUSTOM 2 por defecto; arriba/abajo cambia de slot). `A` edita el slot: cualquier botón (A,B,X,Y,C,Z) -> LP,HP,LK,HK,E, las hotkeys HP+LP, HK+LK, LP+LK, HP+HK, COIN, NONE o STOCK. De fábrica: botones del port (A=LK B=HK X=LP Y=HP C=E) y **Z (y L) = COIN**; `Y` en el editor vuelve a eso. La moneda, ver `button-layer/README.md`, pide compilar con `FREEPLAY=0`.
+L actúa como Z y R como C.
+
+**Reset:** START+A+B+X+Y durante 1 s (mando del puerto A) vuelve al menú de la consola, en este menú y dentro del juego (`RESET_*` en `layer.py`).
+**Logo en la VMU:** `vmu_logo.h`, en todas las pantallas LCD conectadas; se envía al abrir el menú y al arrancar el juego. Ninguno de los dos está probado aún en consola.
+
+ Los CUSTOM se guardan en la VMU. Pruebas de host: `test_apply.c`, `test_builder.py`.
 
 Pantalla: dos «cajitas» (P1 y P2) a la vez, cada una con la disposición de un stick (X Y Z arriba, A B C abajo).
-Controles: izquierda/derecha cambia de jugador, arriba/abajo cambia el layout, `A` edita un CUSTOM, START arranca.
-Editor: cruceta sobre la cuadrícula, `A` función siguiente, `X` anterior, `Y` reset a STOCK, `B` vuelve.
+Controles: izquierda/derecha cambia de jugador, arriba/abajo cambia de slot CUSTOM, `A` edita el slot, START arranca.
+Editor: cruceta sobre la cuadrícula, `A` función siguiente, `X` anterior, `Y` valores de fábrica, `B` vuelve.
 El dibujo vive en `menu_draw.h` (sin KOS). Vista previa en el host, con comprobación de límites de pantalla:
 `gcc -o /tmp/prev test_menu_preview.c && python3 -I preview_menu.py /tmp/prev main out.png assets/cover.rgb565`
 (modos `main`, `main2`, `edit`; la fuente de la vista previa es una aproximación, la geometría es la real).
 
-Guardado: los 2 slots CUSTOM y el layout elegido por jugador se guardan en la VMU como `KOFXILAYOUT` (23 bytes útiles en 1 bloque de 512;
+Guardado: los 2 slots CUSTOM y el slot elegido por jugador se guardan en la VMU como `KOFXILAYOUT` (23 bytes útiles en 1 bloque de 512;
 formato en `layout_store.h`, con versión y suma de comprobación: un archivo corrupto se ignora entero). La lógica está en `vmu_io.h`.
 Se lee al abrir el menú, de la primera VMU (A1, A2, B1…) que tenga un archivo válido. Se escribe al salir del editor y al pulsar START,
 solo si algo cambió respecto de lo leído (o de los valores por defecto). Las VMU se vuelven a buscar en cada guardado: primero la ranura

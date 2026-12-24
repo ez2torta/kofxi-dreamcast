@@ -1,0 +1,3 @@
+cd c:/???/projetofba/kofxi-dreamcast-main
+wsl
+make dc-gdi FREEPLAY=0 DC_OUT=build/gdi-kofxi-hotkeys

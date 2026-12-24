@@ -16,6 +16,7 @@ static void layer_build_table(const unsigned char fn[LAYER_N_BTN], unsigned char
     for (unsigned i = 0; i < LAYER_N_BTN; i++) {
         if (fn[i] >= LAYER_FN_DEFAULT) continue;
         allsrc |= layer_btn_src[i];
+        if (layer_fn_out[fn[i]] == LAYER_COIN_BIT) allsrc |= LAYER_COIN_BIT;   /* el bit D del crudo se fuerza a 1 (como layer.py) */
         w[1 + 2 * n] = layer_btn_src[i];
         w[2 + 2 * n] = layer_fn_out[fn[i]];
         n++;
@@ -25,6 +26,36 @@ static void layer_build_table(const unsigned char fn[LAYER_N_BTN], unsigned char
         out[2 * i] = (unsigned char)w[i];
         out[2 * i + 1] = (unsigned char)(w[i] >> 8);
     }
+}
+
+/* 1 si alguna de las dos tablas tiene la moneda como salida de un par (palabras 2, 4, ... de la tabla). */
+static int layer_tables_have_coin(const unsigned char tables[2][LAYER_TABLE_SIZE]) {
+    for (int p = 0; p < 2; p++)
+        for (unsigned i = 0; i < LAYER_N_PAIRS; i++) {
+            unsigned o = 4 + 4 * i;
+            if ((unsigned)(tables[p][o] | tables[p][o + 1] << 8) == LAYER_COIN_BIT) return 1;
+        }
+    return 0;
+}
+
+/* Dirección del literal 0xA0600280 que carga el `mov.l @(d,PC),r1` más cercano por detrás de LAYER_COIN_INSN, o 0 si el juego no es
+ * el esperado (la instrucción no es la constante del port, no hay carga de r1 en los 64 B anteriores o su literal es otro).
+ * Mismo criterio que layer.py find_coin_pool. */
+static unsigned layer_find_coin_pool(const unsigned char *img) {
+#define RD16(a) ((unsigned)(img[(a) - LAYER_LOAD_BASE] | img[(a) - LAYER_LOAD_BASE + 1] << 8))
+    if (memcmp(img + (LAYER_COIN_INSN - LAYER_LOAD_BASE), layer_coin_insn_dc, 2)) return 0;
+    for (unsigned a = LAYER_COIN_INSN - 2; a >= LAYER_COIN_INSN - LAYER_COIN_SCAN; a -= 2) {
+        unsigned op = RD16(a);
+        if ((op & 0xff00) == 0xd100) {
+            unsigned pool = ((a + 4) & ~3u) + (op & 0xff) * 4;
+            if (pool + 4 > LAYER_LOAD_BASE + LAYER_PAYLOAD_LEN) return 0;
+            const unsigned char *q = img + (pool - LAYER_LOAD_BASE);
+            unsigned v = q[0] | q[1] << 8 | q[2] << 16 | (unsigned)q[3] << 24;
+            return v == LAYER_COIN_REG ? pool : 0;
+        }
+    }
+    return 0;
+#undef RD16
 }
 
 /* Registros de cheats para una máscara (bit i = cheat i): mismo (dirección|tipo) se combinan con OR.
@@ -46,15 +77,14 @@ static unsigned layer_cheat_records(unsigned mask, unsigned out[LAYER_CHEAT_MAX_
 
 /* Parchea la copia en RAM alta. tables = tabla por puerto 0 y 1 (C y D usan las de A y B). El stub trata L y R como Z y C y se
  * neutralizan los cuatro literales del juego que los convertían en E. cheat_mask != 0: variante del stub que encadena a la rutina
- * de cheats por frame. 0 = aplicado o nada que hacer, -1 = el juego no es el esperado (NO se escribe nada). */
+ * de cheats por frame. La rutina de reset (START+A+B+X+Y 1 s) va siempre, aun con todo en STOCK. 0 = aplicado, -1 = el juego no es el esperado (NO se escribe nada). */
 static int apply_layer(unsigned char *img, const unsigned char tables[2][LAYER_TABLE_SIZE], unsigned cheat_mask) {
-    int any = 0;
-    for (int p = 0; p < 2; p++)
-        for (unsigned i = 0; i < LAYER_TABLE_SIZE; i++) any |= tables[p][i] != 0;
-    if (!any && !cheat_mask) return 0;
     unsigned recs[LAYER_CHEAT_MAX_RECORDS][2];
     unsigned nrec = cheat_mask ? layer_cheat_records(cheat_mask, recs) : 0;
     if (nrec == 0xffffffffu) return -1;
+    int coin = layer_tables_have_coin(tables);
+    unsigned coin_pool = 0;
+    if (coin && !(coin_pool = layer_find_coin_pool(img))) return -1;
 #define AT(a) (img + ((a) - LAYER_LOAD_BASE))
     static const unsigned char pool_orig[4] = {0x00, 0x00, 0xff, 0xff};
     if (memcmp(AT(LAYER_HOOK_ADDR), layer_hook_orig, sizeof layer_hook_orig)) return -1;
@@ -62,10 +92,25 @@ static int apply_layer(unsigned char *img, const unsigned char tables[2][LAYER_T
     for (unsigned a = LAYER_STUB_ADDR; a < LAYER_STUB_END; a++) if (*AT(a)) return -1;
     if (cheat_mask)
         for (unsigned a = LAYER_CHEAT_ADDR; a < LAYER_CHEAT_END; a++) if (*AT(a)) return -1;
+    for (unsigned a = LAYER_RESET_ADDR; a < LAYER_RESET_ADDR + sizeof layer_reset_code; a++) if (*AT(a)) return -1;
+    if (coin)
+        for (unsigned a = LAYER_COIN_ADDR; a < LAYER_COIN_END; a++) if (*AT(a)) return -1;
     for (unsigned i = 0; i < LAYER_N_TRIG; i++)
         if (memcmp(AT(layer_trig_addr[i]), layer_trig_orig + 4 * i, 4)) return -1;
-    memcpy(AT(LAYER_STUB_ADDR), cheat_mask ? layer_stub_cheat : layer_stub,
-           cheat_mask ? sizeof layer_stub_cheat : sizeof layer_stub);
+    memcpy(AT(LAYER_RESET_ADDR), layer_reset_code, sizeof layer_reset_code);     /* su estado (LAYER_RESET_STATE) ya está a 0 */
+    if (coin)       /* el stub salta a la rutina de moneda, que encadena a los cheats o al juego */
+        memcpy(AT(LAYER_STUB_ADDR), layer_stub_coin, sizeof layer_stub_coin);
+    else
+        memcpy(AT(LAYER_STUB_ADDR), cheat_mask ? layer_stub_cheat : layer_stub,
+               cheat_mask ? sizeof layer_stub_cheat : sizeof layer_stub);
+    if (coin) {
+        const unsigned char *code = cheat_mask ? layer_coin_code_cheat : layer_coin_code;
+        memcpy(AT(LAYER_COIN_ADDR), code, sizeof layer_coin_code);
+        memset(AT(LAYER_COIN_WORD), 0, 4);
+        *AT(LAYER_COIN_WORD) = LAYER_COIN_IDLE;                 /* sin moneda */
+        for (int b = 0; b < 4; b++) *AT(coin_pool + b) = (unsigned char)(LAYER_COIN_WORD >> (8 * b));   /* el juego lee ese byte */
+        memcpy(AT(LAYER_COIN_INSN), layer_coin_insn_aw, 2);     /* mov.b @r1,r0 */
+    }
     for (int p = 0; p < 2; p++)
         memcpy(AT(LAYER_TABLES_ADDR + p * LAYER_TABLE_SIZE), tables[p], LAYER_TABLE_SIZE);
     if (cheat_mask) {

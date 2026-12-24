@@ -6,12 +6,13 @@
  *
  * Aquí no hay tablas de parches ni shim: el juego ya es de Dreamcast. Se parchea la copia en
  * RAM alta (gancho + stub + tablas de dreamcast/button-layer/layer.py) y el disco no cambia.
- * Si ambos puertos quedan en PORT, no se toca ni un byte: arranque idéntico al original. */
+ * El parche va siempre: lleva el reset START+A+B+X+Y (1 s -> menú de la consola). */
 #include <kos.h>
 #include <string.h>
 #include "layer_data.h"
 #include "apply_layer.h"
 #include "layout_store.h"
+#include "vmu_logo.h"
 
 #ifndef LOADER_MENU
 #define LOADER_MENU 1           /* 0: sin menú, todo PORT (comprobación B3) */
@@ -51,7 +52,9 @@ static uint32 buttons(int nth) {
 }
 static uint32 edge(void) {          /* un sondeo ~60 Hz; devuelve pulsaciones nuevas */
     uint32 cur = buttons(0);
-    if ((cur & CONT_RESET_BUTTONS) == CONT_RESET_BUTTONS) arch_reboot();
+    static int combo;               /* START+A+B+X+Y ~1 s: menú de la consola, igual que dentro del juego */
+    combo = (cur & CONT_RESET_BUTTONS) == CONT_RESET_BUTTONS ? combo + 1 : 0;
+    if (combo >= 60) arch_menu();
     uint32 e = cur & ~held;
     held = cur;
     thd_sleep(16);
@@ -82,9 +85,15 @@ static void draw_cover(void) {          /* 224x224 RGB565 LE directo; sin archiv
         memcpy(vram_s + (COVER_Y + y) * 640 + COVER_X, cover_bin + y * COVER_SIZE * 2, COVER_SIZE * 2);
 }
 
+/* ---- logo en la pantalla de todas las VMU: se queda puesto durante el juego --- */
+static void vmu_logo_show(void) {
+    maple_device_t *d;
+    for (int i = 0; i < VMU_MAX && (d = maple_enum_type(i, MAPLE_FUNC_LCD)); i++) vmu_draw_lcd(d, vmu_logo);
+}
+
 /* ---- editor de un slot CUSTOM: cursor sobre la cuadrícula X Y Z / A B C --- */
 static void editor(int port) {
-    int slot = choice[port] - LAYER_N_LAYOUTS, r = 0, c = 0;
+    int slot = choice[port], r = 0, c = 0;
     draw_editor(port, grid[r][c]);
     for (;;) {
         uint32 e = edge();
@@ -94,12 +103,9 @@ static void editor(int port) {
         if (e & CONT_DPAD_LEFT)  c = (c + 2) % 3;
         if (e & CONT_DPAD_RIGHT) c = (c + 1) % 3;
         int b = grid[r][c];
-        if (e & CONT_Y) memset(custom_fn[slot], LAYER_FN_DEFAULT, LAYER_N_BTN);
-        if (e & (CONT_A | CONT_X)) {                 /* A siguiente, X anterior (0..5 funciones, 6 = STOCK) */
-            int f = custom_fn[slot][b];
-            f = (f + ((e & CONT_A) ? 1 : LAYER_N_FN - 1)) % LAYER_N_FN;
-            custom_fn[slot][b] = (unsigned char)f;
-        }
+        if (e & CONT_Y) default_fn(custom_fn[slot]);
+        if (e & (CONT_A | CONT_X))      /* A siguiente, X anterior: LP HP LK HK E, hotkeys, COIN, NONE, STOCK */
+            custom_fn[slot][b] = (unsigned char)((custom_fn[slot][b] + ((e & CONT_A) ? 1 : LAYER_N_FN - 1)) % LAYER_N_FN);
         if (e) draw_editor(port, grid[r][c]);
     }
 }
@@ -145,9 +151,7 @@ static void menu_run(void) {
         if (e & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) focus ^= 1;
         if (e & CONT_DPAD_UP)   choice[focus] = (choice[focus] + N_CHOICE - 1) % N_CHOICE;
         if (e & CONT_DPAD_DOWN) choice[focus] = (choice[focus] + 1) % N_CHOICE;
-        if ((e & CONT_A) && choice[focus] >= LAYER_N_LAYOUTS) {
-            editor(focus);
-        }
+        if (e & CONT_A) editor(focus);
         if (e) draw_main(focus);
     }
 }
@@ -170,7 +174,8 @@ int main(int argc, char **argv) {
     for (;;) thd_sleep(1000);
 #endif
 #if LOADER_MENU
-    vmu_load();
+    vmu_load();                             /* espera a que aparezca la VMU */
+    vmu_logo_show();
     menu_run();
 #endif
     for (int i = 0; i < 640 * 480; i++) vram_s[i] = 0;
@@ -180,6 +185,7 @@ int main(int argc, char **argv) {
         thd_sleep(2500);
     }
 
+    vmu_logo_show();                        /* otra vez: VMU conectada con el menú abierto */
     cdrom_reinit();
     uint8 *buf = (uint8 *)STAGING_ADDR;
     for (uint32 done = 0; done < GAME_READ_SECTORS; done += 64) {
@@ -208,11 +214,10 @@ int main(int argc, char **argv) {
 #endif
     unsigned char tables[2][LAYER_TABLE_SIZE];
     for (int p = 0; p < 2; p++) {
-        if (choice[p] < LAYER_N_LAYOUTS) memcpy(tables[p], layer_tables[choice[p]], LAYER_TABLE_SIZE);
-        else layer_build_table(custom_fn[choice[p] - LAYER_N_LAYOUTS], tables[p]);
+        layer_build_table(custom_fn[choice[p]], tables[p]);
     }
 #if !LOADER_MENU
-    memset(tables, 0, sizeof tables);   /* sin menú: ni un byte cambia respecto al juego original */
+    memset(tables, 0, sizeof tables);   /* sin menú: botones del port (la capa solo añade el reset) */
     cheat_mask = 0;
     madgear_on = 0;
     intro_sel = 0;

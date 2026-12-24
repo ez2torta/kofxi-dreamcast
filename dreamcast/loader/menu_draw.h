@@ -22,7 +22,7 @@
 #define COL_OK  0x07ff
 
 static unsigned char custom_fn[N_CUSTOM][LAYER_N_BTN];   /* sesión: sin guardar */
-static int choice[2];
+static int choice[2] = {0, 1};        /* P1 usa CUSTOM 1 y P2 CUSTOM 2 por defecto */
 #ifndef INTRO_TOGGLE
 #define INTRO_TOGGLE 0          /* 1: el builder puso el toggle de la música de la intro (driver propio) */
 #endif
@@ -37,16 +37,16 @@ static const int grid[2][3] = {{2, 3, 5}, {0, 1, 4}};
 /* Función nativa del port por botón (A=LK B=HK X=LP Y=HP C=E; Z sin función): para mostrar STOCK. */
 static const int native_fn[LAYER_N_BTN] = {2, 3, 0, 1, 4, LAYER_FN_DEFAULT};
 
-static const unsigned char *fn_of(int c) {
-    return c < LAYER_N_LAYOUTS ? layer_preset_fn[c] : custom_fn[c - LAYER_N_LAYOUTS];
-}
-static void choice_name(int c, char *out, int n) {
-    if (c < LAYER_N_LAYOUTS) snprintf(out, n, "%s", layer_names[c]);
-    else snprintf(out, n, "CUSTOM %d", (c - LAYER_N_LAYOUTS + 1) % 10);
-}
+static const unsigned char *fn_of(int c) { return custom_fn[c]; }
+static void choice_name(int c, char *out, int n) { snprintf(out, n, "CUSTOM %d", (c + 1) % 10); }
 static int eff_fn(const unsigned char *fn, int b) { return fn[b] >= LAYER_FN_DEFAULT ? native_fn[b] : fn[b]; }
+/* De fábrica: botones del port y Z (con L) = moneda, para poder jugar con créditos sin editar nada. */
+static void default_fn(unsigned char fn[LAYER_N_BTN]) {
+    memset(fn, LAYER_FN_DEFAULT, LAYER_N_BTN);
+    fn[LAYER_BTN_Z] = LAYER_FN_COIN;
+}
 static void init_custom(void) {
-    for (int i = 0; i < N_CUSTOM; i++) memset(custom_fn[i], LAYER_FN_DEFAULT, LAYER_N_BTN);
+    for (int i = 0; i < N_CUSTOM; i++) default_fn(custom_fn[i]);
 }
 
 /* ---- geometría ---------------------------------------------------------- */
@@ -89,8 +89,9 @@ static void draw_box(int p, int focused, int cursor) {
             gfx_rect(cx, cy, CELL_W, CELL_H, cur ? 0x4a69 : COL_BG);
             gfx_frame(cx, cy, CELL_W, CELL_H, cur ? 2 : 1, cur ? COL_Y : COL_DIM);
             gfx_text(cx + 6, cy + 4, layer_btn_names[b], COL_G, cur ? 0x4a69 : COL_BG);
+            int coin = fn[b] == LAYER_FN_COIN;    /* la moneda, en amarillo */
             const char *f = layer_fn_names[eff_fn(fn, b)];
-            text_center(cx, cy + 32, CELL_W, f, fn[b] >= LAYER_FN_DEFAULT && choice[p] >= LAYER_N_LAYOUTS ? COL_G : COL_W,
+            text_center(cx, cy + 32, CELL_W, f, coin ? COL_Y : fn[b] >= LAYER_FN_DEFAULT ? COL_G : COL_W,
                         cur ? 0x4a69 : COL_BG);
         }
 }
@@ -126,10 +127,10 @@ static void draw_main(int focus) {
     static const char *const intro_names[] = {"ARCADE", "ARRANGE"};
     char il[32];
     snprintf(il, sizeof il, "B: MUSIC (%s)", intro_names[intro_sel]);
-    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: LAYOUT", "A: EDIT CUSTOM", cl, MG_HELP(ml) il, "START: BOOT GAME"};
+    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: CUSTOM 1/2", "A: EDIT BUTTONS / COIN", cl, MG_HELP(ml) il, "START: BOOT GAME"};
     const int nhelp = (int)(sizeof help / sizeof help[0]);
 #else
-    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: LAYOUT", "A: EDIT CUSTOM", cl, MG_HELP(ml) "START: BOOT GAME"};
+    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: CUSTOM 1/2", "A: EDIT BUTTONS / COIN", cl, MG_HELP(ml) "START: BOOT GAME"};
     const int nhelp = (int)(sizeof help / sizeof help[0]);
 #endif
     draw_title("KOF XI  BUTTON CONFIG");
@@ -138,13 +139,13 @@ static void draw_main(int focus) {
     draw_panel(help, nhelp);
 }
 static void draw_editor(int port, int cursor_btn) {
-    static const char *const help[] = {"D-PAD: BUTTON", "A: NEXT FUNCTION", "X: PREVIOUS", "Y: RESET (STOCK)", "B: BACK"};
+    static const char *const help[] = {"D-PAD: BUTTON", "A: NEXT FUNCTION", "X: PREVIOUS", "Y: DEFAULT (Z = COIN)", "L = Z   R = C", "B: BACK"};
     char t[48];
-    snprintf(t, sizeof t, "EDIT CUSTOM %d  (P%d)", (choice[port] - LAYER_N_LAYOUTS + 1) % 10, port + 1);
+    snprintf(t, sizeof t, "EDIT CUSTOM %d  (P%d)", (choice[port] + 1) % 10, port + 1);
     draw_title(t);
     draw_box(port, 1, cursor_btn);
     draw_box(port ^ 1, 0, -1);
-    draw_panel(help, 5);
+    draw_panel(help, 6);
 }
 
 /* Pantalla de cheats: una fila por cheat; cursor = fila resaltada. */

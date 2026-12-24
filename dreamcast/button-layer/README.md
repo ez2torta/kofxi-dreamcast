@@ -15,8 +15,31 @@ solo en el host** (intérprete SH-4 mínimo, que además ejecuta el código real
 - **Gatillos:** el stub trata L como Z y R como C antes de la tabla, con las mismas reglas de histéresis que el juego, y los cuatro
   literales del juego que convertían L y R en E (`0x8C0211E0`, `0x8C021248`, `0x8C021250`, `0x8C0212D8`) pasan a `0xFFFFFFFF`. Si
   el layout no tiene Z, L sigue siendo E (como de fábrica).
-- Con cheats, el stub encadena a una rutina en `0x8C03E560` (otro relleno de ceros) que escribe los registros en cada llamada.
+- Con cheats, el stub encadena a una rutina en `0x8C03E558` (otro relleno de ceros) que escribe los registros en cada llamada.
 - El stub conserva `r2`, escribe la palabra en `@r15` como el código original y vuelve a `0x8C021196`.
+
+## Moneda (función COIN)
+
+En la placa Atomiswave la moneda **no** entra por el mando sino por el registro JAMMA `0xA0600280` (bits `0000dcba`, activos en bajo).
+El port de megavolt anula esa lectura (`0x8C0F4BD2`: `mov.b @r1,r0` -> `mov #15,r0`), así que ningún botón puede insertar crédito:
+solo sirve con free play. En el loader la moneda se pone en cualquier botón (de fábrica Z, y L, que actúa como Z); en `layer.py apply` se asigna con `--p1-coin Z`:
+
+- redirige el literal `0xA0600280` del juego a un byte (`0x8C0101F4`) y restaura `mov.b @r1,r0`;
+- el stub salta a una rutina en `0x8C03E638` que escribe ese byte: bit 0 = moneda del puerto A, bit 1 = puerto B (0 = pulsada);
+- COIN sale por el bit 11 de la palabra (el «D» de Maple, como en el port de PC); la tabla fuerza ese bit a 1 salvo que se pulse el botón;
+- solo cuenta en el puerto cuya tabla tiene COIN; los puertos C y D no tienen moneda. L actúa como Z: con `Z = COIN`, L inserta moneda;
+- sin COIN en ninguna tabla no se toca nada del juego. Con créditos hay que compilar con `make dc-gdi FREEPLAY=0`.
+
+**Estado: probado en el host** (intérprete SH-4 + el C del loader contra `layer.py`). El sitio del juego (`0x8C0F4BD2` y el literal que
+carga r1) sale de la documentación y de `dc_conversion.json`; el loader lo comprueba antes de escribir y, si no coincide, no parchea
+(`UNEXPECTED GAME BYTES`). `KOFXI_TRACK04=... python3 test_layer.py` lo verifica contra el juego real.
+
+## Hotkeys y reset
+
+- `HP+LP`, `HK+LK`, `LP+LK` y `HP+HK`: un botón que baja dos bits de salida a la vez; no necesitan código nuevo en el stub.
+- La cadena del gancho termina siempre en la rutina de reset (`0x8C03E5EC`, 76 B): mira la palabra cruda del puerto A y, con START+A+B+X+Y
+  pulsados 1 s (TMU0, que el juego deja a 781250 Hz), llama a la syscall `0x8C0000E0` con r4 = 1, igual que `arch_menu` de KOS.
+  Su estado vive en `0x8C0101F8`.
 
 ## Uso
 
@@ -46,5 +69,5 @@ Layouts (`layer.py`, `LAYOUTS`): `port` (sin cambio), `alt` (A=LP B=HP X=LK Y=HK
   escribiría estas mismas tablas en RAM antes de saltar al juego.
 
 ## Layouts en JSON
-`layouts.json` define los layouts (botón del mando -> función) y cuáles salen en el menú del loader, en orden. `layer.py` lo carga y valida (botones, funciones, máximo 6 botones, menú sin repetidos);
-`gen_layer_header.py` y las pruebas leen `layer.MENU`. Para agregar un layout: añadir su entrada en `layouts.json`, ponerlo en `menu`, y correr `make dc-test`.
+`layouts.json` define layouts de referencia (botón del mando -> función) para `layer.py apply` y las pruebas; **el loader ya no los usa** (solo tiene slots CUSTOM). `layer.py` lo carga y valida (botones, funciones, máximo 6 botones, menú sin repetidos);
+Para agregar un layout de referencia: añadir su entrada en `layouts.json` y correr `make dc-test`.

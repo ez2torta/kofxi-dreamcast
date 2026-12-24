@@ -1,17 +1,25 @@
-"""layer_build_table (C) vs el modelo de referencia layer.remap_raw (Python), exhaustivo en u16.
+"""layer_build_table / apply_layer (C) vs el modelo de referencia layer.py, exhaustivo en u16.
+
+El loader solo tiene slots CUSTOM; cualquier botón admite cualquier función (hotkeys y moneda incluidas).
 
 Uso: gcc -o /tmp/test_apply dreamcast/loader/test_apply.c && python3 -I dreamcast/loader/test_builder.py /tmp/test_apply
 """
-import importlib.util, random, subprocess, sys
+import importlib.util, os, random, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("layer", here.parent / "button-layer" / "layer.py")
 L = importlib.util.module_from_spec(spec); spec.loader.exec_module(L)
 BTN = ["A", "B", "X", "Y", "C", "Z"]
-FUNCS = ["LP", "HP", "LK", "HK", "E", "NONE"]
-DEF = 6
+FUNCS = ["LP", "HP", "LK", "HK", "E", "HP+LP", "HK+LK", "LP+LK", "HP+HK", "COIN", "NONE"]
+DEF, COIN, NONE = 11, 9, 10
+STOCK = [DEF] * 6
 exe = sys.argv[1]
+
+
+def py_lay(fn):
+    """La asignación que arma el loader."""
+    return {b: FUNCS[f] for b, f in zip(BTN, fn) if f != DEF}
 
 
 def c_table(fn):
@@ -20,12 +28,12 @@ def c_table(fn):
 
 
 def py_table(fn):
-    lay = {b: FUNCS[f] for b, f in zip(BTN, fn) if f != DEF}
-    return L.table_for(lay)
+    return L.table_for(py_lay(fn))         # sin asignaciones: tabla en ceros = pasa todo
 
 
 def check(fn):
     ct, pt = c_table(fn), py_table(fn)
+    assert L.table_has_coin(ct) == (COIN in fn), fn
     # El modelo no depende del orden de pares: se comprueba el comportamiento, no los bytes.
     for raw in range(0x10000):
         assert L.remap_raw(raw, ct) == L.remap_raw(raw, pt), (fn, hex(raw))
@@ -33,56 +41,85 @@ def check(fn):
 
 
 random.seed(7)
-cases = [[DEF] * 6, [2, 3, 0, 1, 4, DEF], [0, 1, 2, 3, 4, 4], [5] * 6, [4, 5, 5, 5, 5, 5]]
+cases = [STOCK, [2, 3, 0, 1, 4, DEF], [0, 1, 2, 3, 4, 4], [NONE] * 6, [2, 3, 0, 1, 4, COIN], [COIN] * 6, [DEF] * 5 + [COIN], [5, 6, 7, 8, COIN, 4]]
 cases += [[random.randint(0, DEF) for _ in BTN] for _ in range(12)]
 same = sum(check(c) for c in cases)
-print("OK: %d layouts, comportamiento idéntico en 65536 valores cada uno (%d con bytes idénticos)" % (len(cases), same))
+print("OK: %d asignaciones comportamiento idéntico en 65536 valores cada una (%d con bytes idénticos)" % (len(cases), same))
 
-
-# --- cheats: la imagen que parchea C debe ser idéntica a la que arma layer.py (para todas las máscaras) ---
-import os, struct, tempfile
-img = bytearray(L.PAYLOAD_LEN)
+# --- imagen mínima del juego: gancho, literales de gatillo y el sitio de la moneda del port ---
 off = lambda a: a - L.LOAD_BASE
-img[off(L.HOOK_ADDR):off(L.HOOK_ADDR) + 6] = L.HOOK_ORIG
-img[off(L.HOOK_POOL):off(L.HOOK_POOL) + 4] = bytes.fromhex("0000ffff")
+POOL = 0x8C0F4C24
+def put(buf, a, data):
+    buf[off(a):off(a) + len(data)] = data
+img = bytearray(L.PAYLOAD_LEN)
+put(img, L.HOOK_ADDR, L.HOOK_ORIG)
+put(img, L.HOOK_POOL, bytes.fromhex("0000ffff"))
 for a, orig_lit in L.TRIG_LITERALS.items():                  # literales de gatillo de fábrica
-    img[off(a):off(a) + 4] = orig_lit
-names = L.MENU
+    put(img, a, orig_lit)
+img0 = bytes(img)                                            # sin el sitio de la moneda (el loader debe rechazarla)
+put(img, L.COIN_INSN - 2, struct.pack("<H", 0xD100 | (POOL - ((L.COIN_INSN - 2 + 4) & ~3)) // 4))
+put(img, L.COIN_INSN, L.COIN_INSN_DC)
+put(img, POOL, struct.pack("<I", L.COIN_REG))
 tmp = tempfile.mkdtemp()
 src = os.path.join(tmp, "in.bin"); open(src, "wb").write(img)
 n = len(L.CHEATS)
+
+
+def c_patchfn(src_path, fn1, fn2, mask=0, mg=False, out=None):
+    out = out or os.path.join(tmp, "out.bin")
+    if os.path.exists(out): os.remove(out)
+    r = subprocess.run([exe, "patchfn", src_path, out, str(mask)] + [str(x) for x in fn1 + fn2] + (["mg"] if mg else []), capture_output=True)
+    return r.returncode, open(out, "rb").read() if os.path.exists(out) else None
+
+
+# --- la imagen que parchea C debe ser idéntica a la que arma layer.py (todas las máscaras de cheats) ---
+JAPAN = [2, 3, 0, 1, 4, 4]       # A=LK B=HK X=LP Y=HP C=E (Z da igual: es la moneda)
+FAB = [DEF] * 5 + [COIN]         # lo que trae el menú de fábrica
+LAY_CASES = ((STOCK, STOCK), (FAB, FAB), ([5, 6, 7, 8, COIN, NONE], JAPAN))
 ok = 0
 for mask in range(1 << n):
-    for pr in ((0, 1), (2, 0), (3, 2)):
-        out = os.path.join(tmp, "out.bin")
-        subprocess.check_output([exe, "patch", src, out, str(pr[0]), str(pr[1]), str(mask)])
+    for fn1, fn2 in LAY_CASES:
+        rc, got = c_patchfn(src, fn1, fn2, mask)
+        assert rc == 0, (fn1, fn2, mask)
         exp = bytearray(img)
-        lay = {0: L.LAYOUTS[names[pr[0]]], 1: L.LAYOUTS[names[pr[1]]]}
-        for a, d in L.build_patches(lay, mask).items():
-            exp[off(a):off(a) + len(d)] = d
-        got = open(out, "rb").read()
-        if mask == 0:       # sin cheats, C y Python escriben las tablas 0 y 1 igual; las 2 y 3 quedan en ceros en ambos
-            pass
-        assert got == bytes(exp), "máscara %#x presets %s: C y layer.py difieren" % (mask, pr)
+        for a, d in L.build_patches({0: py_lay(fn1), 1: py_lay(fn2)}, mask, POOL).items():
+            put(exp, a, d)
+        assert got == bytes(exp), "máscara %#x %s %s: C y layer.py difieren" % (mask, fn1, fn2)
         ok += 1
-print("OK: %d combinaciones máscara x presets: C == layer.py (cheats incluidos)" % ok)
+print("OK: %d combinaciones máscara x asignaciones: C == layer.py (cheats y moneda incluidos)" % ok)
+
+# --- sin moneda en ninguna tabla no se toca el sitio del juego; con ella sí; el reset va siempre ---
+rc, got = c_patchfn(src, STOCK, STOCK, 0)
+assert rc == 0 and got[off(L.COIN_INSN):off(L.COIN_INSN) + 2] == L.COIN_INSN_DC
+assert got[off(L.RESET_ADDR):off(L.RESET_ADDR) + L.RESET_LEN] == L.build_reset_routine()
+rc, got = c_patchfn(src, FAB, FAB, 0)
+assert rc == 0 and got[off(L.COIN_INSN):off(L.COIN_INSN) + 2] == L.COIN_INSN_AW
+assert struct.unpack_from("<I", got, off(POOL))[0] == L.COIN_WORD and got[off(L.COIN_WORD)] == L.COIN_IDLE
+print("OK: de fábrica Z es la moneda (literal, byte y lectura parcheados); el reset va siempre")
 
 # --- el C rechaza sin escribir si algo de lo que va a pisar no es lo esperado ---
-def must_reject(bad, what, mask=0b11):
-    p_in = os.path.join(tmp, "bad_in.bin"); p_out = os.path.join(tmp, "bad_out.bin")
+def must_reject(bad, what, mask=0b11, fns=(FAB, FAB)):
+    p_in = os.path.join(tmp, "bad_in.bin")
     open(p_in, "wb").write(bad)
-    r = subprocess.run([exe, "patch", p_in, p_out, "0", "1", str(mask)], capture_output=True)
-    assert r.returncode == 1, what + ": debía rechazarse"
-    assert open(p_out, "rb").read() == bytes(bad), what + ": escribió algo pese a rechazar"
+    rc, got = c_patchfn(p_in, *fns, mask)
+    assert rc == 1, what + ": debía rechazarse"
+    assert got == bytes(bad), what + ": escribió algo pese a rechazar"
 for a in L.TRIG_LITERALS:                                      # un literal de gatillo distinto
     bad = bytearray(img); bad[off(a)] ^= 1
     must_reject(bad, "literal de gatillo %#x" % a)
 bad = bytearray(img); bad[off(L.STUB_ADDR) + 7] = 1; must_reject(bad, "zona del stub no vacía")
+bad = bytearray(img); put(bad, L.COIN_INSN, L.COIN_INSN_AW); must_reject(bad, "la lectura ya no es la constante del port")
+bad = bytearray(img); bad[off(POOL)] ^= 1; must_reject(bad, "literal distinto de 0xA0600280")
+bad = bytearray(img); bad[off(L.COIN_INSN - 2) + 1] = 0xD2; must_reject(bad, "la carga previa no es de r1")
+must_reject(bytearray(img0), "imagen sin el sitio de la moneda")
+bad = bytearray(img); bad[off(L.COIN_ADDR) + 5] = 1; must_reject(bad, "zona de la rutina de moneda no vacía", 0)
+bad = bytearray(img); bad[off(L.COIN_WORD)] = 1; must_reject(bad, "byte de moneda no vacío", 0)
 bad = bytearray(img); bad[off(L.CHEAT_ADDR) + 7] = 1; must_reject(bad, "zona de cheats no vacía")
+bad = bytearray(img); bad[off(L.RESET_ADDR) + 7] = 1; must_reject(bad, "zona del reset no vacía", 0, (STOCK, STOCK))
 bad = bytearray(img); bad[off(L.CHEAT_ADDR) + 7] = 1       # sin cheats la zona de cheats no se toca ni se exige vacía
 open(os.path.join(tmp, "nc.bin"), "wb").write(bad)
-assert subprocess.run([exe, "patch", os.path.join(tmp, "nc.bin"), os.path.join(tmp, "nc_out.bin"), "0", "1", "0"], capture_output=True).returncode == 0
-print("OK: el C rechaza sin escribir ante literales de gatillo o zonas distintas de lo esperado")
+assert c_patchfn(os.path.join(tmp, "nc.bin"), STOCK, STOCK, 0)[0] == 0
+print("OK: el C rechaza sin escribir ante literales de gatillo, sitio de la moneda o zonas distintas de lo esperado")
 
 
 # --- toggle de la música: solo escribe sel si el bloque del driver propio está como lo deja el builder ---
@@ -115,7 +152,6 @@ print("OK: apply_intro valida el bloque del driver propio y solo escribe sel (2 
 
 
 # --- Mad Gear (+ rematch v11): el C debe dar la imagen Mad Gear real y no pisar nada de la capa ---
-import os
 orig_dir = os.environ.get("KOFXI_ORIG_DIR", "KOF XI GDI - capa botones (P1 alt, P2 stick)")
 mg_dir = os.environ.get("KOFXI_MADGEAR_DIR", "kofxi_madgear_gdi")
 if not ((here / "madgear_data.h").exists() and (here / "gen_madgear_data.py").exists()):
@@ -138,22 +174,22 @@ else:
     r = subprocess.run([exe, "madgear", out2, os.path.join(tmp, "x.bin")], capture_output=True)
     assert r.returncode == 1 and open(os.path.join(tmp, "x.bin"), "rb").read() == open(out2, "rb").read()
     # los tramos no solapan con nada de lo que escribe la capa (con cheats, para todos los puertos)
-    layer_ranges = [(a, a + len(d)) for a, d in L.build_patches({0: L.LAYOUTS["japan"], 1: L.LAYOUTS["chile"]}, (1 << n) - 1).items()]
+    pool_real = L.coin_site(bytearray(orig[:L.PAYLOAD_LEN]))
+    layer_ranges = [(a, a + len(d)) for a, d in L.build_patches({0: py_lay(STOCK), 1: py_lay(STOCK)}, (1 << n) - 1, pool_real).items()]
     for s, e in runs:
         for a, b in layer_ranges:
             assert not (L.LOAD_BASE + s < b and a <= L.LOAD_BASE + e), "tramo Mad Gear %#x solapa con la capa %#x" % (L.LOAD_BASE + s, a)
     # Mad Gear + capa: el C coincide con Mad Gear (Python) + layer.build_patches
     okm = 0
     for mask in (0, 0b101, (1 << n) - 1):
-        for pr in ((0, 1), (3, 2)):
+        for fn1, fn2 in LAY_CASES[1:]:
             out3 = os.path.join(tmp, "mgl.bin")
-            r = subprocess.run([exe, "patch", src2, out3, str(pr[0]), str(pr[1]), str(mask), "mg"], capture_output=True)
-            assert r.returncode == 0, r.stdout
+            rc, got = c_patchfn(src2, fn1, fn2, mask, mg=True, out=out3)
+            assert rc == 0
             exp = bytearray(mg[:P])
-            lay = {0: L.LAYOUTS[names[pr[0]]], 1: L.LAYOUTS[names[pr[1]]]}
-            for a, d in L.build_patches(lay, mask).items():
+            for a, d in L.build_patches({0: py_lay(fn1), 1: py_lay(fn2)}, mask, pool_real).items():
                 exp[a - L.LOAD_BASE:a - L.LOAD_BASE + len(d)] = d
-            assert open(out3, "rb").read() == bytes(exp), "Mad Gear + capa difiere (máscara %#x, presets %s)" % (mask, pr)
+            assert got == bytes(exp), "Mad Gear + capa difiere (máscara %#x, %s %s)" % (mask, fn1, fn2)
             okm += 1
     print("OK: Mad Gear (%d tramos, %d B): C == imagen real, rechaza bases ya parcheadas, sin solapes, y %d combinaciones con la capa idénticas a Python"
           % (len(runs), sum(e - s + 1 for s, e in runs), okm))

@@ -83,17 +83,17 @@ int main(void) {
     /* la VMU pasa de A1 a A2 con el menú abierto (antes: -1) */
     reset(); put_file(0, 1, 1); vmu_load();
     cards[0][2] = cards[0][1]; memset(&cards[0][1], 0, sizeof cards[0][1]);
-    choice[0] = 2;
+    choice[0] = 0;
     CHECK(vmu_save() == 0 && cards[0][2].writes == 1 && IS("SAVED TO VMU A2"), "movida de A1 a A2");
 
     /* se retira la única VMU con el menú abierto (cambio a stick) */
-    reset(); put_file(0, 1, 1); vmu_load(); cards[0][1].in = 0; choice[0] = 2;
+    reset(); put_file(0, 1, 1); vmu_load(); cards[0][1].in = 0; choice[0] = 0;
     CHECK(vmu_save() == -1 && IS("NO VMU: NOT SAVED"), "VMU retirada");
     cards[0][1].in = 1;
     CHECK(vmu_save() == 0 && !vmu_failed && IS("SAVED TO VMU A1"), "se reinserta y el reintento guarda");
 
     /* VMU conectada tarde con archivo: salir sin cambios no lo pisa */
-    reset(); vmu_load(); put_file(0, 1, 3);
+    reset(); vmu_load(); put_file(0, 1, 1);
     CHECK(vmu_save() == 0 && !total_writes(), "no pisa con los valores por defecto");
 
     /* A1 llena, A2 libre */
@@ -103,13 +103,13 @@ int main(void) {
     reset(); cards[0][1] = (struct card){.in = 1, .full = 1}; cards[1][1] = cards[0][1]; vmu_load(); choice[0] = 1;
     CHECK(vmu_save() == -1 && IS("VMU FULL: NOT SAVED"), "todas llenas");
     /* llena pero con el archivo: se sobrescribe */
-    reset(); put_file(0, 1, 1); cards[0][1].full = 1; vmu_load(); choice[0] = 2;
+    reset(); put_file(0, 1, 1); cards[0][1].full = 1; vmu_load(); choice[0] = 0;
     CHECK(vmu_save() == 0 && cards[0][1].writes == 1, "llena con archivo propio");
 
     /* se prefiere la VMU que ya tiene el archivo aunque no sea la primera */
-    reset(); cards[0][1].in = 1; put_file(1, 1, 1); vmu_load(); choice[0] = 2;
+    reset(); cards[0][1].in = 1; put_file(1, 1, 1); vmu_load(); choice[0] = 0;
     CHECK(vmu_save() == 0 && IS("SAVED TO VMU B1") && !cards[0][1].has, "vuelve a la VMU de origen");
-    reset(); vmu_load(); cards[0][1].in = 1; put_file(0, 2, 3); choice[0] = 2;
+    reset(); vmu_load(); cards[0][1].in = 1; put_file(0, 2, 1); choice[0] = 1;
     CHECK(vmu_save() == 0 && IS("SAVED TO VMU A2") && !cards[0][1].has, "archivo existente antes que tarjeta vacía");
 
     /* tarjeta ilegible */

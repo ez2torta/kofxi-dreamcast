@@ -1,8 +1,8 @@
 /* Formato del archivo de la VMU con los layouts personalizados (sin KOS: se prueba en el host).
  *
  *   0..3  "KFXL"     magic
- *   4     versión (1)
- *   5     LAYER_N_LAYOUTS   si cambia la lista de predefinidos, el archivo viejo se descarta
+ *   4     versión (4: con hotkeys y todos los botones editables; las anteriores numeraban las funciones de otra forma y se rechazan enteras)
+ *   5     reservado (0)
  *   6     N_CUSTOM
  *   7     choice[0]  8  choice[1]
  *   9..   N_CUSTOM * LAYER_N_BTN bytes (función por botón, LAYER_FN_DEFAULT = STOCK)
@@ -17,7 +17,7 @@
 #include "layer_data.h"
 
 #define N_CUSTOM 2
-#define N_CHOICE (LAYER_N_LAYOUTS + N_CUSTOM)
+#define N_CHOICE N_CUSTOM               /* solo hay slots CUSTOM: choice[p] es el slot de cada jugador */
 #define LS_FILENAME "KOFXILAYOUT"
 #define LS_HDR 9
 #define LS_SIZE (LS_HDR + N_CUSTOM * LAYER_N_BTN + 2)
@@ -30,7 +30,7 @@ static inline unsigned ls_sum(const unsigned char *b, unsigned n) {
 }
 static inline void ls_pack(const int choice[2], const unsigned char custom[N_CUSTOM][LAYER_N_BTN], unsigned char *out) {
     memcpy(out, "KFXL", 4);
-    out[4] = 1; out[5] = LAYER_N_LAYOUTS; out[6] = N_CUSTOM;
+    out[4] = 4; out[5] = 0; out[6] = N_CUSTOM;
     out[7] = (unsigned char)choice[0]; out[8] = (unsigned char)choice[1];
     for (int i = 0; i < N_CUSTOM; i++) memcpy(out + LS_HDR + i * LAYER_N_BTN, custom[i], LAYER_N_BTN);
     unsigned s = ls_sum(out, LS_SIZE - 2);
@@ -38,7 +38,7 @@ static inline void ls_pack(const int choice[2], const unsigned char custom[N_CUS
 }
 /* 1 = válido y cargado; 0 = rechazado (choice y custom no se tocan). */
 static inline int ls_unpack(const unsigned char *in, int n, int choice[2], unsigned char custom[N_CUSTOM][LAYER_N_BTN]) {
-    if (!in || n < LS_SIZE || n > 4096 || n % 512 || memcmp(in, "KFXL", 4) || in[4] != 1 || in[5] != LAYER_N_LAYOUTS || in[6] != N_CUSTOM) return 0;
+    if (!in || n < LS_SIZE || n > 4096 || n % 512 || memcmp(in, "KFXL", 4) || in[4] != 4 || in[5] != 0 || in[6] != N_CUSTOM) return 0;
     if (ls_sum(in, LS_SIZE - 2) != (unsigned)(in[LS_SIZE - 2] | (in[LS_SIZE - 1] << 8))) return 0;
     if (in[7] >= N_CHOICE || in[8] >= N_CHOICE) return 0;
     for (int i = 0; i < N_CUSTOM * LAYER_N_BTN; i++) if (in[LS_HDR + i] > LAYER_FN_DEFAULT) return 0;
