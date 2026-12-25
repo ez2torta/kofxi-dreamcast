@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Genera layer_data.h para el loader a partir de dreamcast/button-layer/layer.py.
+"""Genera layer_data.h para el loader a partir de dreamcast/button-layer/layer.py (KOF XI) o de dreamcast/games/<juego>/layer.py.
+
+  python3 -I gen_layer_header.py <salida> [juego]
 
 Una sola fuente de verdad para el stub, las tablas y las comprobaciones. No lee el GDI.
 """
@@ -17,6 +19,56 @@ NAMES = layer.MENU   # de layouts.json; el primero es el defecto del menú
 def arr(name, data):
     body = ",".join("0x%02x" % b for b in data)
     return "static const unsigned char %s[%d] = {%s};\n" % (name, len(data), body)
+
+
+def presets(layer, names):
+    """Layouts, botones y funciones: igual para todos los juegos."""
+    h = []
+    h.append("#define LAYER_N_LAYOUTS %d\n" % len(names))
+    h.append("static const char *const layer_names[LAYER_N_LAYOUTS] = {%s};\n" % ",".join('"%s"' % n.upper().replace("_", " ") for n in names))
+    rows = []
+    for n in names:
+        t = bytes(layer.TABLE_SIZE) if n == "port" else layer.table_for(layer.LAYOUTS[n])
+        rows.append("{" + ",".join("0x%02x" % b for b in t) + "}")
+    h.append("static const unsigned char layer_tables[LAYER_N_LAYOUTS][LAYER_TABLE_SIZE] = {%s};\n" % ",".join(rows))
+    # --- datos para el editor: botones de cara, funciones y presets como arreglos ---
+    btn, funcs = layer.BTN, layer.FUNCS
+    h.append("#define LAYER_N_BTN %d\n#define LAYER_FN_DEFAULT %d\n#define LAYER_N_FN %d\n" % (len(btn), len(funcs), len(funcs) + 1))
+    h.append("#define LAYER_FN_NONE %d\n#define LAYER_FN_COIN %d\n" % (funcs.index("NONE"), funcs.index("COIN")))
+    h.append("static const char *const layer_btn_names[LAYER_N_BTN] = {%s};\n" % ",".join('"%s"' % b for b in btn))
+    h.append("static const char *const layer_fn_names[LAYER_N_FN] = {%s,\"--\"};\n" % ",".join('"%s"' % f for f in funcs))
+    h.append("static const unsigned short layer_btn_src[LAYER_N_BTN] = {%s};\n" % ",".join("0x%04x" % layer.SRC[b] for b in btn))
+    h.append("static const unsigned short layer_fn_out[LAYER_N_FN] = {%s,0};\n" % ",".join("0x%04x" % layer.FUNC_OUT[f] for f in funcs))
+    prows = []
+    for n in names:
+        lay = {} if n == "port" else layer.LAYOUTS[n]
+        prows.append("{" + ",".join(str(funcs.index(lay[b])) if b in lay else str(len(funcs)) for b in btn) + "}")
+    h.append("static const unsigned char layer_preset_fn[LAYER_N_LAYOUTS][LAYER_N_BTN] = {%s};\n" % ",".join(prows))
+    return h
+
+
+def fnv(data):
+    """FNV-1a de 32 bits (apply_layer.h, layer_fnv)."""
+    v = 0x811C9DC5
+    for b in data:
+        v = (v ^ b) * 0x01000193 & 0xFFFFFFFF
+    return v
+
+
+def main_edits(out, L):
+    """Juegos cuya capa es una lista de zonas (dirección, bytes nuevos, suma FNV de lo que debe haber antes): NGBC."""
+    ed = L.edits()
+    h = ["/* generado por gen_layer_header.py: no editar */\n#pragma once\n"]
+    h.append("#define LAYER_LOAD_BASE 0x%08xu\n#define LAYER_PAYLOAD_LEN %du\n" % (L.LOAD_BASE, L.PAYLOAD_LEN))
+    h.append("#define LAYER_TABLE_SIZE %du\n#define LAYER_TABLES_ADDR 0x%08xu\n#define LAYER_COIN_BIT 0x%04xu\n" % (L.TABLE_SIZE, L.TABLES_ADDR, L.COIN_BIT))
+    h += presets(L, L.MENU)
+    h.append("#define LAYER_N_CHEATS 0\n#define LAYER_N_EDITS %d\n" % len(ed))
+    off, rows = 0, []
+    for a, new, old_fnv in ed:
+        rows.append("{0x%08xu,%d,%d,0x%08xu}" % (a, off, len(new), old_fnv)); off += len(new)
+    h.append("static const struct { unsigned addr, off, len, old_fnv; } layer_edits[LAYER_N_EDITS] = {%s};\n" % ",".join(rows))
+    h.append(arr("layer_new", b"".join(n for _, n, _ in ed)))
+    Path(out).write_text("".join(h))
 
 
 def main(out):
@@ -40,27 +92,7 @@ def main(out):
     h.append(arr("layer_hook_patch", d1))
     h.append(arr("layer_pool_patch", d2))
     h.append(arr("layer_stub", stub))
-    h.append("#define LAYER_N_LAYOUTS %d\n" % len(NAMES))
-    h.append("static const char *const layer_names[LAYER_N_LAYOUTS] = {%s};\n" % ",".join('"%s"' % n.upper().replace("_", " ") for n in NAMES))
-    rows = []
-    for n in NAMES:
-        t = bytes(layer.TABLE_SIZE) if n == "port" else layer.table_for(layer.LAYOUTS[n])
-        rows.append("{" + ",".join("0x%02x" % b for b in t) + "}")
-    h.append("static const unsigned char layer_tables[LAYER_N_LAYOUTS][LAYER_TABLE_SIZE] = {%s};\n" % ",".join(rows))
-    # --- datos para el editor: botones de cara, funciones y presets como arreglos ---
-    btn = ["A", "B", "X", "Y", "C", "Z"]
-    funcs = ["LP", "HP", "LK", "HK", "E", "HP+LP", "HK+LK", "LP+LK", "HP+HK", "COIN", "NONE"]     # orden del editor; si cambia, subir la versión de layout_store.h y de web_cfg (menu_draw.h, web/core.js)
-    h.append("#define LAYER_N_BTN %d\n#define LAYER_FN_DEFAULT %d\n#define LAYER_N_FN %d\n" % (len(btn), len(funcs), len(funcs) + 1))
-    h.append("#define LAYER_FN_NONE %d\n#define LAYER_FN_COIN %d\n" % (funcs.index("NONE"), funcs.index("COIN")))
-    h.append("static const char *const layer_btn_names[LAYER_N_BTN] = {%s};\n" % ",".join('"%s"' % b for b in btn))
-    h.append("static const char *const layer_fn_names[LAYER_N_FN] = {%s,\"--\"};\n" % ",".join('"%s"' % f for f in funcs))
-    h.append("static const unsigned short layer_btn_src[LAYER_N_BTN] = {%s};\n" % ",".join("0x%04x" % layer.SRC[b] for b in btn))
-    h.append("static const unsigned short layer_fn_out[LAYER_N_FN] = {%s,0};\n" % ",".join("0x%04x" % layer.FUNC_OUT[f] for f in funcs))
-    prows = []
-    for n in NAMES:
-        lay = {} if n == "port" else layer.LAYOUTS[n]
-        prows.append("{" + ",".join(str(funcs.index(lay[b])) if b in lay else str(len(funcs)) for b in btn) + "}")
-    h.append("static const unsigned char layer_preset_fn[LAYER_N_LAYOUTS][LAYER_N_BTN] = {%s};\n" % ",".join(prows))
+    h += presets(layer, NAMES)
     # --- cheats por frame ---
     DESC = {"TIME STOP": "ROUND CLOCK FROZEN", "SAME CHARS": "REPEAT FIGHTER IN TEAM", "ALL BOSSES": "UNLOCK BOSSES",
             "LEADER CMD": "LEADER MOVES, ANY CHAR", "P1 INF LIFE": "P1 LIFE ALWAYS FULL", "P2 INF LIFE": "P2 LIFE ALWAYS FULL",
@@ -95,4 +127,9 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "layer_data.h")
+    if len(sys.argv) > 2 and sys.argv[2] != "kofxi":
+        sp = importlib.util.spec_from_file_location("game_layer", here.parent / "games" / sys.argv[2] / "layer.py")
+        g = importlib.util.module_from_spec(sp); sp.loader.exec_module(g)
+        main_edits(sys.argv[1], g)
+    else:
+        main(sys.argv[1] if len(sys.argv) > 1 else "layer_data.h")

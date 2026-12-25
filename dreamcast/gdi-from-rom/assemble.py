@@ -20,6 +20,8 @@ def _load(name):
     return m
 
 
+sys.path.insert(0, str(HERE.parent / "games"))
+from registry import GAMES, build_ngbc_track04     # noqa: E402
 roms = _load("roms")
 conv = _load("dc_conversion")
 
@@ -50,14 +52,16 @@ def rename_volume(data, donor, new, expect):
     return data.replace(donor, new.encode().ljust(len(donor))[:len(donor)])
 
 
-def build(roms_dir, out_dir, cache=None, volume="KOF XI", log=print, driver="megavolt", replace=None, music=None, templates=None):
+def build(roms_dir, out_dir, cache=None, volume="KOF XI", log=print, driver="megavolt", replace=None, music=None, templates=None, game="kofxi"):
     tdir = Path(templates) if templates else HERE
     T = load_templates(tdir)
     donor = T["donor_volume"].encode()
     out = Path(out_dir)
     if out.exists() and any(out.iterdir()):
         raise SystemExit("--out existe y no está vacío")
-    dec = roms.decrypt_set(roms_dir, cache, log)
+    if game != "kofxi" and (driver != "megavolt" or replace or music or not templates):
+        raise SystemExit("%s: solo con plantillas generadas y su conversión (sin driver propio, música ni reemplazos)" % game)
+    dec = roms.decrypt_set(roms_dir, cache, log) if game == "kofxi" else roms.decrypt_game(game, roms_dir, cache, log)
     toggle_info = None
     if music:               # EXPERIMENTAL: música alternativa (PS2 arrange) en una zona virtual tras la mask ROM 7; solo con el driver propio
         if driver != "own":
@@ -71,18 +75,21 @@ def build(roms_dir, out_dir, cache=None, volume="KOF XI", log=print, driver="meg
         log("*** archivos reemplazados (experimental): %s ***" % ", ".join(sorted(replace)))
         dec = _load("audio_swap").replace_files(dec, replace)
     # track04 (conversión a DC) -> comprueba su SHA-256 de referencia
-    if driver == "own":                # EXPERIMENTAL: driver de GD-ROM propio (own_driver.py); el camino predeterminado es el de megavolt
+    if game == "ngbc":
+        track04 = build_ngbc_track04(dec["fmem"])
+    elif driver == "own":                # EXPERIMENTAL: driver de GD-ROM propio (own_driver.py); el camino predeterminado es el de megavolt
         log("*** driver de GD-ROM PROPIO (experimental, sin probar en consola) ***")
         track04 = _load("own_driver").build_track04_own(dec[roms.FMEM])
     elif driver == "megavolt":
         track04 = conv.build_track04(dec[roms.FMEM])
     else:
         raise SystemExit("driver desconocido: %s" % driver)
+    mroms = [dec[n] for n in roms.MROMS] if game == "kofxi" else dec["mroms"]
     # track03: cabecera + mask-ROM + cola; el SHA-256 del conjunto con el volumen donante debe ser el de referencia
     head, tail = template(tdir, T, "track03_head.bin"), template(tdir, T, "track03_tail.bin")
     h = hashlib.sha256(head)
-    for n in roms.MROMS:
-        h.update(dec[n])
+    for m in mroms:
+        h.update(m)
     h.update(tail)
     if not replace and not music and h.hexdigest() != T["track03_donor_sha256"]:
         raise SystemExit("track03 ensamblado no coincide con el SHA-256 de referencia: algo no cuadra (plantilla o ROM)")
@@ -97,8 +104,8 @@ def build(roms_dir, out_dir, cache=None, volume="KOF XI", log=print, driver="meg
     (out / "track02.raw").write_bytes(template(tdir, T, "track02.raw"))
     with open(out / "track03.iso", "wb") as f:
         f.write(head)
-        for n in roms.MROMS:
-            f.write(dec[n])
+        for m in mroms:
+            f.write(m)
         f.write(tail)
         if music:           # ventana arcade (donde el juego la espera) + copia arrange, iguales en disposición
             for which in man["variants"]:
@@ -117,12 +124,13 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--cache", default=str(HERE.parents[1] / "build" / "gdi-from-rom" / "cache"))
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--volume", default="KOF XI")
+    g.add_argument("--volume", help="por defecto, el del juego")
     g.add_argument("--keep-donor-volume", action="store_true")
     ap.add_argument("--driver", choices=["megavolt", "own"], default="megavolt", help="own = driver de GD-ROM propio, EXPERIMENTAL")
     ap.add_argument("--replace-file", action="append", default=[], metavar="NOMBRE=RUTA", help="EXPERIMENTAL: reemplaza un archivo del filesystem (p. ej. ADX0129.ADX=nuevo.adx); repetible")
     ap.add_argument("--music-pack", metavar="DIR", help="EXPERIMENTAL (solo --driver own): paquete de música de music_pack.py; se elige en el menú (B)")
     ap.add_argument("--templates", metavar="DIR", help="carpeta con templates.json y templates/ (por defecto, la de este script)")
+    ap.add_argument("--game", default="kofxi", choices=sorted(GAMES))
     a = ap.parse_args()
     rep = {k: Path(v).read_bytes() for k, v in (x.split("=", 1) for x in a.replace_file)} or None
-    build(a.roms, a.out, a.cache, None if a.keep_donor_volume else a.volume, driver=a.driver, replace=rep, music=a.music_pack, templates=a.templates)
+    build(a.roms, a.out, a.cache, None if a.keep_donor_volume else a.volume or GAMES[a.game].volume, driver=a.driver, replace=rep, music=a.music_pack, templates=a.templates, game=a.game)

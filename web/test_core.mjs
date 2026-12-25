@@ -6,11 +6,16 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { identify, decryptRom, buildGdi, buildTrack04, patchLoaderConfig, loaderFns, FN_NAMES, DEFAULT_FN, COIN_FN, FMEM, ROMS } from "./core.js";
+import { openAsBlob } from "node:fs";
+import { zipEntries } from "./zip.js";
+import { identify, decryptRom, buildGdi, buildTrack04, patchLoaderConfig, loaderFns, GAMES, FN_NAMES, DEFAULT_FN, COIN_FN, FMEM, ROMS } from "./core.js";
 
+// GAME=ngbc: lo mismo con el set de NGBC (sueltas o en .zip).
 const here = dirname(fileURLToPath(import.meta.url));
 const [romDir, pyDir] = process.argv.slice(2);
 if (!romDir) { console.log("uso: node web/test_core.mjs <roms> [gdi de python]"); process.exit(2); }
+
+if (process.env.GAME === "ngbc") process.exit(await ngbc());
 
 const t0 = Date.now(), dec = {};
 for (const f of readdirSync(romDir)) {
@@ -115,3 +120,42 @@ const table = JSON.parse(readFileSync(join(here, "../dreamcast/gdi-from-rom/dc_c
 }
 console.log(bad ? "FAIL" : pyDir ? "PASS: idéntico al GDI de Python" : "PASS (sin comparar con Python)");
 process.exit(bad ? 1 : 0);
+
+async function ngbc() {
+  const g = GAMES.ngbc, dec = {}, read = (...p) => new Uint8Array(readFileSync(join(here, ...p)));
+  const take = async (name, buf) => { const s = await identify(buf); if (s?.game === "ngbc") { dec[s.name] = await decryptRom(s, buf); console.log("OK", name, "->", s.name); } };
+  for (const f of readdirSync(romDir)) {
+    const p = join(romDir, f);
+    if (!statSync(p).isFile()) continue;
+    if (f.toLowerCase().endsWith(".zip")) for (const e of await zipEntries(await openAsBlob(p))) await take(f + " › " + e.name, await e.read());
+    else await take(f, new Uint8Array(readFileSync(p)));
+  }
+  const missing = g.roms.filter((r) => !dec[r.name]).map((r) => r.name);
+  if (missing.length) { console.log("FALTAN:", missing.join(", ")); return 1; }
+  const freeplay = process.env.FREEPLAY !== "0";
+  const args = { game: "ngbc", dec, freeplay, ipBin: read("assets/ngbc/IP.BIN"), loader: read("assets/ngbc/1ST_READ.BIN"),
+    table: JSON.parse(readFileSync(join(here, "../dreamcast/games/ngbc/receita.json"), "utf8")), nvramBase: read("../dreamcast/games/ngbc/nvram.bin") };
+  const files = await buildGdi(args);
+  let bad = 0;
+  const hash = (b) => { const h = createHash("sha256"); b.forEach((p) => h.update(p)); return h.digest("hex"); };
+  for (const f of files) {
+    const mine = hash(f.parts), ok = !pyDir || mine === hash([readFileSync(join(pyDir, f.name))]);
+    bad += !ok;
+    console.log("%s %s %d B %s", ok ? (pyDir ? "IGUAL" : "    ") : "DISTINTO", f.name.padEnd(12), f.size, mine);
+  }
+  // el layout elegido en la página cambia solo el bloque web_cfg del loader
+  const c = freeplay ? 0 : g.coinLayout, stock = Array(6).fill(DEFAULT_FN);
+  const same = await buildGdi({ ...args, layout: { choice: [c, c], custom: [stock, stock] } });
+  if (hash(same[4].parts) !== hash(files[4].parts)) { bad++; console.log("FALLO: el layout por defecto cambió el disco"); }
+  const custom = await buildGdi({ ...args, layout: { choice: [9, 10], custom: [[5, 6, 7, 8, COIN_FN, 4], stock] } });
+  const a = files[4].parts[0], b = custom[4].parts[0], d = [];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d.push(i);
+  if (!d.length || d.at(-1) - d[0] >= 24) { bad++; console.log("FALLO: parche de layout personalizado incorrecto"); }
+  let rejected = false;
+  try { await buildGdi({ ...args, layout: { choice: [11, 0], custom: [stock, stock] } }); } catch { rejected = true; }
+  if (!rejected) { bad++; console.log("FALLO: aceptó un layout inexistente"); }
+  try { rejected = false; loaderFns(args.loader, "kofxi"); } catch { rejected = true; }
+  if (!rejected) { bad++; console.log("FALLO: el loader de NGBC pasó por el de KOF XI"); }
+  console.log(bad ? "FAIL" : pyDir ? "PASS: idéntico al GDI de Python" : "PASS (sin comparar con Python)");
+  return bad ? 1 : 0;
+}

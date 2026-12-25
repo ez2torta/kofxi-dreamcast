@@ -13,7 +13,9 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "main")) { choice[0] = 0; choice[1] = 1; draw_main(0); }
     else if (!strcmp(mode, "main2")) { choice[0] = 2; choice[1] = 3; draw_main(1); }
     else if (!strcmp(mode, "main4")) { choice[0] = LAYER_N_LAYOUTS - 2; choice[1] = LAYER_N_LAYOUTS - 1; draw_main(1); }
+#if LAYER_N_CHEATS
     else if (!strcmp(mode, "cheats")) { cheat_mask = 0x2a5; draw_cheats(9); }
+#endif
     else if (!strcmp(mode, "main3")) { cheat_mask = 0x15; choice[0] = 0; choice[1] = 1; draw_main(0); }
     else if (!strcmp(mode, "edit")) {
         choice[0] = 0; choice[1] = LAYER_N_LAYOUTS;            /* P2 en CUSTOM 1 */

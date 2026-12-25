@@ -3,7 +3,7 @@
 #pragma once
 #include <stdio.h>
 #include <string.h>
-#include "layer_data.h"
+#include "game.h"
 #include "layout_store.h"
 #include "madgear_opt.h"
 #if HAVE_MADGEAR
@@ -25,16 +25,15 @@ static unsigned char custom_fn[N_CUSTOM][LAYER_N_BTN];   /* sesión: sin guardar
 static int choice[2];
 /* Bloque opcional que el builder web parchea en el binario del loader: layout inicial de P1/P2 y CUSTOM 1/2.
  * El valor por defecto es JAPAN/JAPAN y CUSTOM en STOCK; el menu de la consola y la VMU siguen funcionando igual. */
-#define WEB_CFG_MAGIC "KOFXICFG"
 #define WEB_CFG_VERSION 2           /* 2: numeración de funciones con hotkeys y COIN; la 1 tenía NONE = 5 y STOCK = 6 */
 #define WEB_CFG_OFF_CHOICE 9
 #define WEB_CFG_OFF_CUSTOM 11
 #define WEB_CFG_LEN (WEB_CFG_OFF_CUSTOM + N_CUSTOM * LAYER_N_BTN + 1)
 static unsigned char web_cfg[WEB_CFG_LEN] = {
-    'K','O','F','X','I','C','F','G', WEB_CFG_VERSION, 0, 0,
+    WEB_CFG_MAGIC_CHARS, WEB_CFG_VERSION, 0, 0,
     LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT,
     LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT,
-    (593 + WEB_CFG_VERSION + N_CUSTOM * LAYER_N_BTN * LAYER_FN_DEFAULT) & 255   /* 593 = suma de "KOFXICFG"; suma de los bytes 0..22; se recalcula al parchear */
+    (WEB_CFG_MAGIC_SUM + WEB_CFG_VERSION + N_CUSTOM * LAYER_N_BTN * LAYER_FN_DEFAULT) & 255   /* suma de los bytes 0..22; se recalcula al parchear */
 };
 #ifndef INTRO_TOGGLE
 #define INTRO_TOGGLE 0          /* 1: el builder puso el toggle de la música de la intro (driver propio) */
@@ -140,14 +139,21 @@ static void draw_panel(const char *const *lines, int n) {
     gfx_text(PANEL_X, n > 6 ? 456 : 452, "github.com/ez2torta", COL_DIM, COL_BG);
 }
 
+#if LAYER_N_CHEATS
+#define CHEATS_HELP(line) line,
 static int cheats_on(void) {
     int n = 0;
     for (int i = 0; i < LAYER_N_CHEATS; i++) n += cheat_mask >> i & 1;
     return n;
 }
+#else
+#define CHEATS_HELP(line)
+#endif
 static void draw_main(int focus) {
+#if LAYER_N_CHEATS
     char cl[32];
     snprintf(cl, sizeof cl, "Y: CHEATS (%d ON)", cheats_on());
+#endif
 #if HAVE_MADGEAR
     char ml[32];
     snprintf(ml, sizeof ml, "X: MAD GEAR (%s)", madgear_on ? "ON" : "OFF");
@@ -156,13 +162,13 @@ static void draw_main(int focus) {
     static const char *const intro_names[] = {"ARCADE", "ARRANGE"};
     char il[32];
     snprintf(il, sizeof il, "B: MUSIC (%s)", intro_names[intro_sel]);
-    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: LAYOUT", "A: EDIT CUSTOM", cl, MG_HELP(ml) il, "START: BOOT GAME"};
+    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: LAYOUT", "A: EDIT CUSTOM", CHEATS_HELP(cl) MG_HELP(ml) il, "START: BOOT GAME"};
     const int nhelp = (int)(sizeof help / sizeof help[0]);
 #else
-    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: LAYOUT", "A: EDIT CUSTOM", cl, MG_HELP(ml) "START: BOOT GAME"};
+    const char *const help[] = {"LEFT/RIGHT: PLAYER", "UP/DOWN: LAYOUT", "A: EDIT CUSTOM", CHEATS_HELP(cl) MG_HELP(ml) "START: BOOT GAME"};
     const int nhelp = (int)(sizeof help / sizeof help[0]);
 #endif
-    draw_title("KOF XI  BUTTON CONFIG");
+    draw_title(GAME_MENU_TITLE);
     draw_box(0, focus == 0, -1);
     draw_box(1, focus == 1, -1);
     draw_panel(help, nhelp);
@@ -177,6 +183,7 @@ static void draw_editor(int port, int cursor_btn) {
     draw_panel(help, 6);
 }
 
+#if LAYER_N_CHEATS
 /* Pantalla de cheats: una fila por cheat; cursor = fila resaltada. */
 static void draw_cheats(int cursor) {
     char l[64];
@@ -194,3 +201,4 @@ static void draw_cheats(int cursor) {
     gfx_text(24, 444, "B: BACK         START: BOOT", COL_W, COL_BG);
     gfx_text(PANEL_X + 100, 452, "github.com/ez2torta", COL_DIM, COL_BG);
 }
+#endif

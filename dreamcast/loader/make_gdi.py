@@ -23,6 +23,8 @@ MADGEAR_SHA = "12cdc315484a6e845259880be7ba57968a89034519aa0936c0bb7b3fc5d04429"
 here = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("layer", here.parent / "button-layer" / "layer.py")
 L = importlib.util.module_from_spec(spec); spec.loader.exec_module(L)
+sys.path.insert(0, str(here.parent / "games"))
+from registry import GAMES     # noqa: E402
 
 
 def unpatch(img):
@@ -64,15 +66,36 @@ def set_1st_read_len(t3, length):
     raise SystemExit("no se encontró 1ST_READ.BIN en track03")
 
 
+def set_choice(loader, magic, n):
+    """Deja el layout n del menú como el inicial de P1 y P2 en el bloque web_cfg del loader (menu_draw.h); igual que web/core.js."""
+    b, pos = bytearray(loader), []
+    i = b.find(magic)
+    while i >= 0:
+        if i + 24 <= len(b) and b[i + 8] == 2 and sum(b[i:i + 23]) & 255 == b[i + 23]:
+            pos.append(i)
+        i = b.find(magic, i + 1)
+    if len(pos) != 1:
+        raise SystemExit("el loader no tiene un único bloque de configuración %s" % magic.decode())
+    i = pos[0]
+    b[i + 9] = b[i + 10] = n
+    b[i + 23] = sum(b[i:i + 23]) & 255
+    return bytes(b)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="carpeta con el GDI del juego")
-    ap.add_argument("--loader", default=str(here / "build" / "1ST_READ.BIN"))
+    ap.add_argument("--game", default="kofxi", choices=sorted(GAMES))
+    ap.add_argument("--loader", help="por defecto, el compilado para ese juego")
+    ap.add_argument("--choice", type=int, help="layout inicial de P1 y P2 (índice en el menú del loader)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--unpatch-layer", action="store_true")
     ap.add_argument("--pad-sectors", type=int, default=64, help="sectores de ceros tras el juego: leer hasta el último sector del track falla en la consola real; el loader lee 640")
     ap.add_argument("--qr-v11", action="store_true", help="rematch rápido v10 -> v11 sobre una base Mad Gear")
     a = ap.parse_args()
+    G = GAMES[a.game]
+    if G.id != "kofxi" and (a.unpatch_layer or a.qr_v11):
+        raise SystemExit("--unpatch-layer y --qr-v11 son solo de KOF XI")
     src, out = Path(a.src), Path(a.out)
     if out.exists() and any(out.iterdir()):
         raise SystemExit("--out existe y no está vacío")
@@ -94,10 +117,18 @@ def main():
         own_driver().set_intro_table(game, t["lo_fad"], t["hi_fad"], t["delta1"], t["delta2"])
         print("música alternativa: FAD %d..%d, arrange a +%d sectores" % (t["lo_fad"], t["hi_fad"], t["delta1"]))
     sha = hashlib.sha256(game).hexdigest()
-    print("track04 del juego sha256", sha, "(original)" if sha == ORIG_SHA else "(Mad Gear)" if sha == MADGEAR_SHA else "(Mad Gear + rematch v11)" if a.qr_v11 and sha != ORIG_SHA else "(ROM hackeada / distinta del original)")
-    if len(game) != 582 * 2048:
-        raise SystemExit("track04 de %d B, se esperaban 582 sectores" % len(game))
-    loader = Path(a.loader).read_bytes()
+    if G.id == "ngbc":
+        from registry import recipe
+        if sha != recipe()["sha256_track04"]:
+            raise SystemExit("el track04 no es el de la receta de NGBC (SHA-256 %s)" % sha)
+        print("track04 del juego sha256", sha, "(NGBC)")
+    else:
+        print("track04 del juego sha256", sha, "(original)" if sha == ORIG_SHA else "(Mad Gear)" if sha == MADGEAR_SHA else "(Mad Gear + rematch v11)" if a.qr_v11 and sha != ORIG_SHA else "(ROM hackeada / distinta del original)")
+    if len(game) != G.sectors * 2048:
+        raise SystemExit("track04 de %d B, se esperaban %d sectores" % (len(game), G.sectors))
+    loader = Path(a.loader or here / G.loader / "1ST_READ.BIN").read_bytes()
+    if a.choice is not None:
+        loader = set_choice(loader, G.web_cfg, a.choice)
     if len(loader) > LOADER_SECTORS * 2048:
         raise SystemExit("loader de %d B no cabe en %d sectores" % (len(loader), LOADER_SECTORS))
     out.mkdir(parents=True, exist_ok=True)

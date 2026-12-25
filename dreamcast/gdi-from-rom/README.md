@@ -15,4 +15,7 @@
 | `zones_to_asm.py` | regenera `dc_conversion.S` (desensamblado de la conversión) |
 | `r0_scan.py`, `fs_capacity.py` | análisis |
 
+Con `--game ngbc`, `roms.py`, `nvram.py`, `gen_templates.py`, `assemble.py` y `build_all.py` arman NGBC; las fichas están en
+[`../games/registry.py`](../games/registry.py). El driver propio, la música y las plantillas de referencia son solo de KOF XI.
+
 Procedencia: [NOTICE.md](NOTICE.md). Uso: [README de la raíz](../../README.md).

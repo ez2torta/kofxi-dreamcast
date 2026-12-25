@@ -64,6 +64,18 @@ class T(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", m, h + 0x0C + 8 * N.BUTTONS_ID)[0], zlib.crc32(m[0x2038:0x2042]))
         self.assertEqual(m[0x2038:0x2042], N.BUTTONS)
 
+    def test_ngbc(self):
+        """Solo GAME MODE y su CRC, en las dos copias; sin free play es la NVRAM de ngbc-dreamcast tal cual."""
+        off, on = N.build("en", False, "ngbc"), N.build("en", True, "ngbc")
+        self.assertEqual(off, N.NGBC_BASE.read_bytes())
+        self.assertEqual(len(on), N.SIZE)
+        for s in (0x120, 0x148):
+            self.assertEqual(on[s], 1); self.assertTrue(crc_ok(on, s, 0x28, 0x14))
+        allowed = {s + k for s in (0x120, 0x148) for k in (0, 0x14, 0x15, 0x16, 0x17)}
+        self.assertLessEqual({i for i in range(len(on)) if on[i] != off[i]}, allowed)
+        with self.assertRaises(SystemExit):
+            N.build("es", True, "ngbc")
+
 
 if __name__ == "__main__":
     unittest.main()

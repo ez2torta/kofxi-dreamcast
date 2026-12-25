@@ -5,15 +5,20 @@ Usa src/aw_crypto.py (puerto de Flycast/MAME, clave 0xD3) y la lista de ROM con 
 Se verifica la ROM cifrada **antes** de descifrar y el resultado **después**; el resultado se guarda en una caché
 (por defecto build/gdi-from-rom/cache) para no repetir el minuto de cálculo.
 
-  python3 -I roms.py --roms roms [--cache build/gdi-from-rom/cache]
+  python3 -I roms.py --roms roms [--game ngbc] [--cache build/gdi-from-rom/cache]
+
+NGBC: las ROM se buscan por tamaño y SHA-256, sueltas o dentro de cualquier .zip de la carpeta; el nombre no importa (hay sets donde el
+programa se llama ax3301en_p01.fmem1).
 """
-import argparse, hashlib, sys, os
+import argparse, array, contextlib, hashlib, io, sys, os, zipfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src")); sys.path.insert(0, str(ROOT / "dreamcast" / "games"))
 from aw_crypto import AWCrypto          # noqa: E402
 from kofxi_tool import KOFXI_ROM_FILES, KOFXI_KEY    # noqa: E402
+from registry import recipe             # noqa: E402
 
 FMEM = "ax3201p01.fmem1"
 MROMS = [s.name for s in KOFXI_ROM_FILES if ".mrom" in s.name]     # mrom1..7, en orden
@@ -21,6 +26,78 @@ MROMS = [s.name for s in KOFXI_ROM_FILES if ".mrom" in s.name]     # mrom1..7, e
 
 def sha(b):
     return hashlib.sha256(bytes(b)).hexdigest()
+
+
+def _decrypt_fast(key, data):
+    """Como AWCrypto.decrypt_buffer desde la palabra 0, con las cuatro S-box en una tabla (más rápido)."""
+    with contextlib.redirect_stdout(io.StringIO()):         # AWCrypto avisa en cada proceso
+        c = AWCrypto(key)
+    sb = array.array("H", ((c._S3[x >> 13] << 13 | c._S2[x >> 9 & 15] << 9 | c._S1[x >> 5 & 15] << 5 | c._S0[x & 31]) ^ c._xor_val
+                           for x in range(65536)))
+    text, addr, ws = c._text_swap_lut, c._addr_xor_lut, array.array("H")
+    ws.frombytes(data)
+    out = array.array("H")
+    for i in range(0, len(ws), 65536):
+        out.extend([sb[text[v] ^ a] for v, a in zip(ws[i:i + 65536], addr)])
+    return out.tobytes()
+
+
+def _candidates(roms_dir, sizes):
+    """(nombre, función que lee) de los archivos y miembros de .zip con el tamaño de alguna ROM."""
+    for p in sorted(p for p in Path(roms_dir).iterdir() if p.is_file()):
+        if zipfile.is_zipfile(p):
+            with zipfile.ZipFile(p) as z:
+                for i in z.infolist():
+                    if i.file_size in sizes:
+                        yield "%s: %s" % (p.name, i.filename), lambda z=z, i=i: z.read(i)
+        elif p.stat().st_size in sizes:
+            yield p.name, p.read_bytes
+
+
+def decrypt_ngbc(roms_dir, cache_dir=None, log=print):
+    """Set de NGBC: {"fmem": programa descifrado, "mroms": [mrom1..7 descifradas]}. SystemExit si falta alguna ROM."""
+    r = recipe()
+    want = {h: n for n, h in r["roms"].items()}
+    cache = Path(cache_dir) if cache_dir else None
+    out = {}
+    if cache:           # la caché lleva el SHA-256 del contenido en el nombre
+        cache.mkdir(parents=True, exist_ok=True)
+        for n in r["roms"]:
+            for p in cache.glob(n + ".*.dec"):
+                d = p.read_bytes()
+                if sha(d) == p.name.split(".")[-2]:
+                    out[n] = d
+                    log("  %s: caché OK" % n)
+                    break
+    if len(out) < len(want):
+        if not Path(roms_dir).is_dir():
+            raise SystemExit("no existe la carpeta de ROM %s" % roms_dir)
+        jobs = {}
+        with ProcessPoolExecutor(max(1, min(3, (os.cpu_count() or 2) - 1))) as pool:
+            for name, read in _candidates(roms_dir, {0x800000, 0x2000000}):
+                enc = read()
+                n = want.get(sha(enc))
+                if not n or n in out or n in jobs:
+                    continue
+                log("  %s: descifrando (%d MiB)..." % (name, len(enc) >> 20))
+                jobs[n] = pool.submit(_decrypt_fast, r["chave"], enc)
+            for n, j in jobs.items():
+                out[n] = j.result()
+                if cache:
+                    (cache / ("%s.%s.dec" % (n, sha(out[n])))).write_bytes(out[n])
+    missing = [n for n in r["roms"] if n not in out]
+    if missing:
+        raise SystemExit("faltan ROM de NGBC en %s (se buscan por SHA-256): %s" % (roms_dir, ", ".join(missing)))
+    names = list(r["roms"])
+    return {"fmem": out[names[0]], "mroms": [out[n] for n in names[1:]]}
+
+
+def decrypt_game(game, roms_dir, cache_dir=None, log=print):
+    """Lo mismo para cualquier juego: {"fmem": ..., "mroms": [...]}."""
+    if game == "ngbc":
+        return decrypt_ngbc(roms_dir, cache_dir, log)
+    d = decrypt_set(roms_dir, cache_dir, log)
+    return {"fmem": d[FMEM], "mroms": [d[n] for n in MROMS]}
 
 
 def is_kofxi_fmem(dec):
@@ -114,6 +191,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--roms", required=True)
     ap.add_argument("--cache", default=str(ROOT / "build" / "gdi-from-rom" / "cache"))
+    ap.add_argument("--game", default="kofxi", choices=["kofxi", "ngbc"])
     a = ap.parse_args()
-    s = decrypt_set(a.roms, a.cache)
-    print("OK: %d archivos descifrados y verificados" % len(s))
+    s = decrypt_game(a.game, a.roms, a.cache)
+    print("OK: %d archivos descifrados y verificados" % (1 + len(s["mroms"])))

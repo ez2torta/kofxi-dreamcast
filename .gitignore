@@ -20,8 +20,9 @@ dreamcast/loader/madgear_data.h
 
 # Salidas de compilación
 dreamcast/loader/*.o
-dreamcast/loader/loader.elf
-dreamcast/loader/layer_data.h
+dreamcast/loader/build_*/
+dreamcast/loader/*.elf
+dreamcast/loader/layer_data*.h
 dreamcast/loader/diag_truth.h
 
 # Herramientas externas

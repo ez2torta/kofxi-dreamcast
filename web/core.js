@@ -14,7 +14,7 @@ export const ROMS = [
   ["ax3205m01.mrom5", 0x0c000000, 0x2000000, "e7c6289c9c0f19dc31479b97a023eb6f2ab51b8201dbb81d619ee64ca4dd8749", "aea526fb086e863674908e6a2cc16d61b537f71395f8203ebd5ef210584b698e"],
   ["ax3206m01.mrom6", 0x0e000000, 0x2000000, "dcef894f4de4728bcda786a28af72326d3b619cb804e9643bae055f92a091862", "8564eefe87826b31fb5c683daeadca9664f356e9ea21bfd3c2cec34d026d7497"],
   ["ax3207m01.mrom7", 0x12000000, 0x2000000, "9fdb926d069b7d13b1e82a3e0ea1a11a2000a65c4bb0b2792f3c4e65444be702", "12f4d36453fb73acb80bdc9dedf8a7bdb113ec449c8605d50c786ed09e1e1f92"],
-].map(([name, offset, size, sha256, decSha256]) => ({ name, offset, size, sha256, decSha256 }));
+].map(([name, offset, size, sha256, decSha256]) => ({ name, offset, size, sha256, decSha256, game: "kofxi" }));
 export const FMEM = "ax3201p01.fmem1";
 export const FMEM_SPEC = ROMS.find((r) => r.name === FMEM);
 // Orden de presets y botones en layer_data.h (loader); mantener sincronizado si cambia layouts.json.
@@ -26,6 +26,31 @@ export const FN_NAMES = ["LP", "HP", "LK", "HK", "E", "HP+LP", "HK+LK", "LP+LK",
 export const DEFAULT_FN = FN_NAMES.indexOf("STOCK");
 export const COIN_FN = FN_NAMES.indexOf("COIN");
 const WEB_CFG_FNS = { 1: ["LP", "HP", "LK", "HK", "E", "NONE", "STOCK"], 2: FN_NAMES };
+
+// NeoGeo Battle Coliseum: SHA-256 de dreamcast/games/ngbc/receita.json (cifradas) y del resultado descifrado. El descifrado solo depende
+// de la posición módulo 128 KiB, así que todas pueden empezar en 0.
+const NGBC_ROMS = [
+  ["ax3301p01.fmem1", 0, 0x0800000, "db3640577bde457e40cd8dc6dfafd3bdda461f7c24caabdfa0138ca2f9ac279a", "228baf98f07371bb959aac83dad184dcd1097b2074f3a2b4281e39ae209f85e1"],
+  ["ax3301m01.mrom1", 0, 0x2000000, "1bb25d19f926e85e624247bee0432878c01cd23e7ac3913e1778588f58a35933", "3444ce9511ae70acea5754e51c5a7d35789d5377b41b9b057b50bc6d60fa76ca"],
+  ["ax3302m01.mrom2", 0, 0x2000000, "4e0fd8273458a6dbafce1da3d7950ea44e705ec29bc965cd5b6b89b3561fc249", "1049e1704c4d2687fbdc8c793010980ae7fff4014bf4f6c9c951d1bb2d325444"],
+  ["ax3303m01.mrom3", 0, 0x2000000, "b1f438cf99b3063e495e4c4a0bc1957d4d765efb839997ac2e52f2bdb1505888", "c9076b12485f03aeb5a94643be6afd6e1ac67f47959dc2a647e1d82a69251868"],
+  ["ax3304m01.mrom4", 0, 0x2000000, "ebfb0a01933b98628cfe55c5f38815f9c2b4ede219fe279558035b5ec44aa53d", "d36a308f4b166bb65650a246453adf1086d09004b564ddb7c1eecc70a137898e"],
+  ["ax3305m01.mrom5", 0, 0x2000000, "7a46a31d86eb6c0820c8c36687817db2e0af3ac2f89b0dcee94351df2748efbb", "2a8baf9e7b6c2b53b638b597f80862d7d5188be108ba9eeb3c7335e79805a633"],
+  ["ax3306m01.mrom6", 0, 0x2000000, "48d0412acd86689cc0ed826ea5300f8703c60a59ef9a7ce2bf8f5774f47052d4", "470016a03df7db391c2aac6b2e9894b19a2e6edc803e74af21f5abe2b28a5484"],
+  ["ax3307m01.mrom7", 0, 0x2000000, "e0dea01bf9a779aa6921179ca8360e29e76b471eb7acb7cb3b12cc941f9ecd4e", "440c5ad8c2600235e4b6abdd1e6bb82e595172a54e1ca7c9355a130e8f28938b"],
+].map(([name, offset, size, sha256, decSha256]) => ({ name, offset, size, sha256, decSha256, game: "ngbc" }));
+
+/** Fichas de los juegos (equivalen a dreamcast/games/registry.py y dreamcast/loader/game_*.h). `assets`: carpeta del loader y el IP.BIN;
+ * `conversion` y `nvram`: archivos de esa carpeta en el sitio publicado; `coinLayout`: layout del menú con moneda (el inicial sin free play). */
+export const GAMES = {
+  kofxi: { id: "kofxi", title: "The King of Fighters XI", short: "KOF XI", key: KEY, roms: ROMS, fmem: FMEM, layouts: LAYOUT_NAMES, volume: "KOF XI",
+    baseVolume: "KOFXI-BASE", firstReadLen: 1189920, cfgMagic: "KOFXICFG", assets: "assets/", conversion: "dc_conversion.json",
+    nvram: "nvram_unlocked.bin", langs: true, coinLayout: -1, outDir: "KOF XI (Dreamcast)", zip: "kofxi-dreamcast-gdi.zip" },
+  ngbc: { id: "ngbc", title: "NeoGeo Battle Coliseum", short: "NGBC", key: 0xa0, roms: NGBC_ROMS, fmem: "ax3301p01.fmem1",
+    layouts: [...LAYOUT_NAMES, "JAPAN+COIN"], volume: "NGBC", baseVolume: "NGBC-BASE", firstReadLen: 1395200, cfgMagic: "NGBC_CFG",
+    assets: "assets/ngbc/", conversion: "receita.json", nvram: "nvram.bin", langs: false, coinLayout: 8, outDir: "NGBC (Dreamcast)",
+    zip: "ngbc-dreamcast-gdi.zip" },
+};
 
 export async function sha256(buf) {
   const d = await globalThis.crypto.subtle.digest("SHA-256", buf);
@@ -60,13 +85,13 @@ function tables(key) {
   }
   return { text, addr, sbox };
 }
-let T = null;
+const T = {};
 
 /** Descifra palabras de 16 bits little-endian; `byteOffset` = posición del archivo en el espacio de la placa. */
 export function decrypt(enc, byteOffset, key = KEY) {
-  T ??= tables(key);
+  const t = T[key] ??= tables(key);
   const n = enc.length >> 1, out = new Uint8Array(n * 2);
-  const base = byteOffset >>> 1, { text, addr, sbox } = T;
+  const base = byteOffset >>> 1, { text, addr, sbox } = t;
   for (let i = 0, j = 0; i < n; i++, j += 2) {
     const p = sbox[text[enc[j] | (enc[j + 1] << 8)] ^ addr[(base + i) & 0xffff]];
     out[j] = p; out[j + 1] = p >> 8;
@@ -107,20 +132,28 @@ export async function buildTrack04(fmemDec, table) {
   return img;
 }
 
+/** Programa descifrado de NGBC -> track04. La receta solo trae los bytes nuevos: la ROM se comprobó por SHA-256 y aquí el resultado. */
+export async function buildTrack04Ngbc(fmemDec, recipe) {
+  const img = new Uint8Array(recipe.tamanho_track04);
+  img.set(fmemDec.subarray(recipe.inicio, recipe.inicio + recipe.tamanho));
+  for (const [off, bytes] of recipe.zonas) img.set(hex(bytes), off);
+  if ((await sha256(img)) !== recipe.sha256_track04) throw new Error("NGBC: el track04 generado no coincide con el SHA-256 de la receta");
+  return img;
+}
+
 // ---- Plantillas generadas (dreamcast/gdi-from-rom/gen_templates.py) ----
 const SEC = 2048;
-const DONOR_VOL = "KOFXI-BASE";
 export const GDI = "4\n1 0 4 2048 track01.iso 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n4 450000 4 2048 track04.iso 0\n";
 const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const ljust = (s, n) => ascii(s.padEnd(n, " "));
-const WEB_CFG_MAGIC = ascii("KOFXICFG");
 const WEB_CFG_OFF_CHOICE = 9, WEB_CFG_OFF_CUSTOM = 11, WEB_CFG_LEN = 24;
 
 /** Bloque web_cfg del loader: {pos, fns}, con fns = nombres de función en la numeración de ese binario. */
-function findWebCfg(loader) {
+function findWebCfg(loader, game) {
+  const magic = ascii(GAMES[game].cfgMagic);
   let found = null;
   for (let i = 0; i <= loader.length - WEB_CFG_LEN; i++) {
-    if (loader[i] !== WEB_CFG_MAGIC[0] || !eq(loader, i, WEB_CFG_MAGIC) || !WEB_CFG_FNS[loader[i + 8]]) continue;
+    if (loader[i] !== magic[0] || !eq(loader, i, magic) || !WEB_CFG_FNS[loader[i + 8]]) continue;
     let sum = 0;
     for (let j = 0; j < WEB_CFG_LEN - 1; j++) sum += loader[i + j];
     if ((sum & 255) !== loader[i + WEB_CFG_LEN - 1]) continue;
@@ -131,22 +164,22 @@ function findWebCfg(loader) {
   return found;
 }
 /** Nombres de las funciones de botón que admite este loader. */
-export const loaderFns = (loader) => findWebCfg(loader).fns;
+export const loaderFns = (loader, game = "kofxi") => findWebCfg(loader, game).fns;
 
 /** Parchea en el loader el layout inicial de P1/P2 y CUSTOM 1/2 (bloque web_cfg de menu_draw.h). */
-export function patchLoaderConfig(loader, cfg) {
+export function patchLoaderConfig(loader, cfg, game = "kofxi") {
   if (!cfg) return loader;
   const { choice, custom } = cfg;
   if (!Array.isArray(choice) || choice.length !== 2 || !Array.isArray(custom) || custom.length !== 2)
     throw new Error("configuración de layouts inválida");
   for (const c of choice)
-    if (!Number.isInteger(c) || c < 0 || c >= LAYOUT_NAMES.length + 2) throw new Error("layout elegido inválido");
+    if (!Number.isInteger(c) || c < 0 || c >= GAMES[game].layouts.length + 2) throw new Error("layout elegido inválido");
   for (const slot of custom) {
     if (!Array.isArray(slot) || slot.length !== CUSTOM_BTNS.length) throw new Error("layout CUSTOM inválido");
     for (const v of slot)
       if (!Number.isInteger(v) || v < 0 || v > DEFAULT_FN) throw new Error("función de botón inválida");
   }
-  const { pos, fns } = findWebCfg(loader);
+  const { pos, fns } = findWebCfg(loader, game);
   const code = (v) => {
     const c = fns.indexOf(FN_NAMES[v]);
     if (c < 0) throw new Error("este loader no admite la función " + FN_NAMES[v]);
@@ -174,11 +207,11 @@ function record(name, lba, length, isDir) {
   r.set(both16(1), 28); r[32] = name.length; r.set(name, 33);
   return r;
 }
-function iso(baseLba, sectors, files) {
+function iso(baseLba, sectors, files, volume) {
   const img = new Uint8Array(sectors * SEC), root = baseLba + 20;
   const p = img.subarray(16 * SEC, 17 * SEC);
   p.set(ascii("\x01CD001\x01"));
-  p.set(ljust("SEGA SEGAKATANA", 32), 8); p.set(ljust(DONOR_VOL, 32), 40);
+  p.set(ljust("SEGA SEGAKATANA", 32), 8); p.set(ljust(volume, 32), 40);
   p.set(both32(sectors), 80); p.set(both16(1), 120); p.set(both16(1), 124); p.set(both16(SEC), 128);
   p.set(both32(10), 132); u32le(p, 140, baseLba + 18); u32be(p, 148, baseLba + 19);
   p.set(record([0], root, SEC, true), 156); p.fill(0x20, 190, 813); p[881] = 1;
@@ -236,6 +269,13 @@ function setGamePage(buf, id, offs, data) {
   }
   if (!done) throw new Error("NVRAM base: ninguna cabecera tiene activa la página " + id);
 }
+/** NVRAM de NGBC (de ngbc-dreamcast, sin free play): solo cambia GAME MODE. */
+export function buildNvramNgbc(base, freeplay = true) {
+  const buf = new Uint8Array(base);
+  patchRecord(buf, [[0x120, 0x148], 0x28, 0x14], 0, freeplay ? 1 : 0);
+  return buf;
+}
+const NGBC_NVRAM_SHA = "0c80b846274ac6bd3d362eb3e9e266895aab72d5111649722fa56d5775d1c047";
 export const NVRAM_BASE_SHA = "3bfe4ce0d5caf7397c12e4029ee342837214a1836f3891718f9737024dd897fb";
 
 // ---- Disco final (assemble.py + make_gdi.py) ----
@@ -257,25 +297,27 @@ function set1stReadLen(t3, length) {
 }
 
 /**
- * Arma el GDI. `dec` = {nombre: Uint8Array descifrado y verificado}; `ipBin` (32 KiB, makeip de KOS), `loader` (1ST_READ.BIN), `table` (dc_conversion.json),
+ * Arma el GDI de `game` (kofxi o ngbc). `dec` = {nombre: Uint8Array descifrado y verificado}; `ipBin` (32 KiB, makeip de KOS), `loader` (1ST_READ.BIN), `table` (dc_conversion.json o receita.json),
  * `nvramBase` (nvram_unlocked.bin), `lang` (en/es/ja), `freeplay`, `layout` opcional = {choice:[P1,P2], custom:[2][6]}.
- * Devuelve [{name, parts: Uint8Array[], size}] en el orden del .gdi; track03 se entrega por partes para no copiar 224 MiB.
+ * NGBC sin `layout` y sin free play empieza en JAPAN+COIN, como build_all.py. Devuelve [{name, parts: Uint8Array[], size}] en el orden del .gdi; track03 se entrega por partes para no copiar 224 MiB.
  */
-export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "en", freeplay = true, volume = "KOF XI", layout = null }) {
-  if ((await sha256(nvramBase)) !== NVRAM_BASE_SHA) throw new Error("nvram_unlocked.bin distinto del esperado");
+export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "en", freeplay = true, volume, layout = null, game = "kofxi" }) {
+  const g = GAMES[game], ngbc = game === "ngbc";
+  if (!layout && !freeplay && g.coinLayout >= 0) layout = { choice: [g.coinLayout, g.coinLayout], custom: [0, 1].map(() => Array(CUSTOM_BTNS.length).fill(DEFAULT_FN)) };
+  if ((await sha256(nvramBase)) !== (ngbc ? NGBC_NVRAM_SHA : NVRAM_BASE_SHA)) throw new Error(g.nvram + " distinto del esperado");
   if (ipBin.length !== 16 * SEC) throw new Error("IP.BIN de " + ipBin.length + " B");
-  const ldr = patchLoaderConfig(loader, layout);
+  const ldr = patchLoaderConfig(loader, layout, game);
   if (ldr.length > LOADER_SECTORS * SEC) throw new Error("el loader no cabe en " + LOADER_SECTORS + " sectores");
-  const game = await buildTrack04(dec[FMEM], table);
-  const head = iso(45000, 300, [["1ST_READ.BIN;1", 450000, 1189920]]); head.set(ipBin);
-  const t1 = iso(0, 300, []);
-  const donor = ascii(DONOR_VOL), vol = ljust(volume, donor.length).subarray(0, donor.length);
+  const prog = await (ngbc ? buildTrack04Ngbc : buildTrack04)(dec[g.fmem], table);
+  const head = iso(45000, 300, [["1ST_READ.BIN;1", 450000, g.firstReadLen]], g.baseVolume); head.set(ipBin);
+  const t1 = iso(0, 300, [], g.baseVolume);
+  const donor = ascii(g.baseVolume), vol = ljust(volume ?? g.volume, donor.length).subarray(0, donor.length);
   replaceAll(head, donor, vol); replaceAll(t1, donor, vol);
   set1stReadLen(head, ldr.length);
-  const tail = buildNvram(nvramBase, lang, freeplay);
-  const t4 = new Uint8Array(LOADER_SECTORS * SEC + game.length + PAD_SECTORS * SEC);
-  t4.set(ldr); t4.set(game, LOADER_SECTORS * SEC);
-  const mroms = ROMS.filter((r) => r.name !== FMEM).map((r) => dec[r.name]);
+  const tail = ngbc ? buildNvramNgbc(nvramBase, freeplay) : buildNvram(nvramBase, lang, freeplay);
+  const t4 = new Uint8Array(LOADER_SECTORS * SEC + prog.length + PAD_SECTORS * SEC);
+  t4.set(ldr); t4.set(prog, LOADER_SECTORS * SEC);
+  const mroms = g.roms.filter((r) => r.name !== g.fmem).map((r) => dec[r.name]);
   const files = [
     { name: "disc.gdi", parts: [ascii(GDI)] },
     { name: "track01.iso", parts: [t1] },
@@ -289,7 +331,7 @@ export async function buildGdi({ dec, ipBin, loader, table, nvramBase, lang = "e
 
 /** Identifica una ROM cifrada por tamaño y SHA-256 (el nombre del archivo no importa). Devuelve su ficha o null. */
 export async function identify(buf) {
-  const c = ROMS.filter((r) => r.size === buf.length);
+  const c = Object.values(GAMES).flatMap((g) => g.roms).filter((r) => r.size === buf.length);
   if (!c.length) return null;
   const h = await sha256(buf);
   return c.find((r) => r.sha256 === h) ?? null;
@@ -297,7 +339,7 @@ export async function identify(buf) {
 
 /** Descifra una ROM ya identificada y comprueba el SHA-256 del resultado (o la cabecera si es una fmem1 hackeada). */
 export async function decryptRom(spec, enc) {
-  const d = decrypt(enc, spec.offset);
+  const d = decrypt(enc, spec.offset, GAMES[spec.game].key);
   if (spec.hacked) {
     if (!isKofxiFmem(d)) throw new Error(spec.name + ": no parece una ROM de KOF XI (cabecera desconocida)");
   } else if ((await sha256(d)) !== spec.decSha256) {
