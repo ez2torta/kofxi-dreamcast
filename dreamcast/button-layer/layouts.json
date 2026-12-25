@@ -1,5 +1,5 @@
 {
- "_doc": "Layouts de botones del loader de Dreamcast. 'map': botón del mando (A B C X Y Z) -> función (LP HP LK HK E NONE); los botones no listados no cambian. 'menu': los que salen en el menú, en orden (el primero es el defecto). Máximo 6 botones por layout. Tras editar: make dc-test y regenerar el loader.",
+ "_doc": "Layouts de botones del loader de Dreamcast. 'map': botón del mando (A B C X Y Z) -> función (LP HP LK HK E NONE COIN HP+LP HK+LK LP+LK HP+HK); los botones no listados no cambian. 'menu': los que salen en el menú, en orden (el primero es el defecto). Máximo 6 botones por layout. Tras editar: make dc-test y regenerar el loader.",
  "menu": [
   "japan",
   "chile",

@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(mode, "main3")) { cheat_mask = 0x15; choice[0] = 0; choice[1] = 1; draw_main(0); }
     else if (!strcmp(mode, "edit")) {
         choice[0] = 0; choice[1] = LAYER_N_LAYOUTS;            /* P2 en CUSTOM 1 */
-        custom_fn[0][0] = 0; custom_fn[0][1] = 5; custom_fn[0][4] = 4;   /* A=LP B=NONE C=E, resto STOCK */
+        const unsigned char ex[] = {5, 6, 7, 8, LAYER_FN_COIN, 4}; memcpy(custom_fn[0], ex, 6);   /* las 4 hotkeys, C = COIN, Z = E */
         draw_editor(1, grid[0][2]);
     }
     return 0;

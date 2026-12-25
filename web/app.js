@@ -1,4 +1,4 @@
-import { ROMS, LAYOUT_NAMES, CUSTOM_BTNS, FN_NAMES, DEFAULT_FN } from "./core.js";
+import { ROMS, LAYOUT_NAMES, CUSTOM_BTNS, FN_NAMES, DEFAULT_FN, COIN_FN, loaderFns } from "./core.js";
 import { makeZip } from "./zip.js";
 
 const REPO = "https://github.com/ez2torta/kofxi-dreamcast";
@@ -16,6 +16,7 @@ const T = {
     layoutTitle: "Custom layouts (optional)",
     layoutHint: "Choose the initial layout for P1/P2 and define CUSTOM 1/2 if you want. STOCK leaves a button as in the original port. A layout saved in the VMU still loads over these defaults.",
     layoutP1: "Player 1", layoutP2: "Player 2", customN: "CUSTOM %d",
+    coinNote: "COIN inserts a credit, but the game ignores coins while free play is on: untick “Free play” above to use it.",
     build: "Build GDI",
     doneText: "Done. Save the disc (≈ 239 MB, 5 files):",
     saveDir: "Save to a folder",
@@ -40,6 +41,7 @@ const T = {
     layoutTitle: "Layouts personalizados (opcional)",
     layoutHint: "Elige el layout inicial de P1/P2 y define CUSTOM 1/2 si quieres. STOCK deja el botón como en el port original. Un layout guardado en la VMU se sigue cargando por encima de estos valores.",
     layoutP1: "Jugador 1", layoutP2: "Jugador 2", customN: "CUSTOM %d",
+    coinNote: "COIN inserta un crédito, pero con free play el juego ignora las monedas: desmarca «Free play» arriba para usarlo.",
     build: "Armar GDI",
     doneText: "Listo. Guarda el disco (≈ 239 MB, 5 archivos):",
     saveDir: "Guardar en una carpeta",
@@ -59,6 +61,7 @@ const state = Object.fromEntries(ROMS.map((r) => [r.name, "missing"]));
 const OUT_DIR = "KOF XI (Dreamcast)";
 const UI_BTN_ORDER = ["X", "Y", "Z", "A", "B", "C"];
 const layoutState = { custom: [Array(CUSTOM_BTNS.length).fill(DEFAULT_FN), Array(CUSTOM_BTNS.length).fill(DEFAULT_FN)] };
+let fnNames = FN_NAMES;                 // las que admite el loader publicado (ver loaderFns)
 let files = null, t0 = 0, busy = false;
 
 function initLayouts() {
@@ -80,14 +83,20 @@ function initLayouts() {
       const span = document.createElement("span");
       span.textContent = btn;
       const sel = document.createElement("select");
-      sel.innerHTML = FN_NAMES.map((n, i) => `<option value="${i}"${i === layoutState.custom[s][idx] ? " selected" : ""}>${n}</option>`).join("");
-      sel.onchange = () => { layoutState.custom[s][idx] = Number(sel.value); };
+      sel.innerHTML = fnNames.map((n) => [n, FN_NAMES.indexOf(n)]).map(([n, i]) => `<option value="${i}"${i === layoutState.custom[s][idx] ? " selected" : ""}>${n}</option>`).join("");
+      sel.onchange = () => { layoutState.custom[s][idx] = Number(sel.value); coinNote(); };
       cell.append(span, sel);
       grid.append(cell);
     }
     slot.append(title, grid);
     box.append(slot);
   }
+}
+
+/** Avisa si un jugador usa un CUSTOM con COIN y el free play sigue activo. */
+function coinNote() {
+  const used = ["layoutP1", "layoutP2"].map((id) => Number($(id).value) - LAYOUT_NAMES.length).filter((s) => s >= 0);
+  $("coinNote").hidden = !($("freeplay").checked && used.some((s) => layoutState.custom[s].includes(COIN_FN)));
 }
 
 function render() {
@@ -154,5 +163,9 @@ $("saveZip").onclick = () => {
 
 $("gameLang").value = lang === "es" ? "es" : "en";
 document.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { lang = b.dataset.lang; localStorage.setItem("lang", lang); render(); }));
+for (const id of ["layoutP1", "layoutP2", "freeplay"]) $(id).addEventListener("change", coinNote);
 initLayouts();
 render();
+fetch(new URL("assets/1ST_READ.BIN", import.meta.url)).then((r) => r.arrayBuffer())
+  .then((b) => { fnNames = loaderFns(new Uint8Array(b)); const p = ["layoutP1", "layoutP2"].map((id) => $(id).value); initLayouts(); $("layoutP1").value = p[0]; $("layoutP2").value = p[1]; coinNote(); })
+  .catch((e) => log("error", e.message));

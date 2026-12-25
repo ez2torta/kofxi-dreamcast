@@ -51,8 +51,23 @@ int main(void) {
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "función inválida");
     memcpy(t, f, sizeof t); t[5] = LAYER_N_LAYOUTS + 1; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otra lista de predefinidos");
-    memcpy(t, f, sizeof t); t[4] = 2; fix_sum(t);
-    CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otra versión");
+    for (int v = 0; v < 256; v++) {
+        if (v == LS_VERSION || v == 1) continue;
+        memcpy(t, f, sizeof t); t[4] = (unsigned char)v; fix_sum(t);
+        CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otra versión");
+    }
+    /* versión 1 (NONE = 5, STOCK = 6): se convierte sin perder los CUSTOM guardados */
+    static const unsigned char v1[7] = {0, 1, 2, 3, 4, LAYER_FN_NONE, LAYER_FN_DEFAULT};
+    unsigned char old[N_CUSTOM][LAYER_N_BTN];
+    memcpy(t, f, sizeof t); t[4] = 1;
+    for (int i = 0; i < N_CUSTOM; i++) for (int j = 0; j < LAYER_N_BTN; j++) {
+        int o = (i * LAYER_N_BTN + j) % 7;
+        t[LS_HDR + i * LAYER_N_BTN + j] = (unsigned char)o; old[i][j] = v1[o];
+    }
+    fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, ch, old) == 1, "versión 1 convertida");
+    t[LS_HDR] = 7; fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, ch, old) == 0, "versión 1 con función inexistente");
     memcpy(t, f, sizeof t); t[6] = N_CUSTOM + 1; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otro número de slots");
 

@@ -7,7 +7,7 @@ Sigue el patrón de senkosp2dreamcast (`loader/main.c`, `kit/loader/handoff.S`):
 un menú, el juego se lee a RAM alta y `handoff.S` lo copia a `0x8C010000` y salta. El menú es de texto
 (fuente de la BIOS) con la portada abajo a la izquierda. El Makefile la convierte desde `assets/cover_src.jpg` (Pillow);
 sin ese archivo o sin Pillow el loader se compila sin portada. La capa de `../button-layer/layer.py` se aplica **a la copia en RAM**;
-el disco no se parchea. Con ambos puertos en PORT no se toca ni un byte.
+el disco no se parchea. Con menú el parche se aplica siempre (lleva el reset); con `LOADER_MENU=0` no se toca ni un byte.
 
 ```sh
 source tools/kos/environ.sh
@@ -31,8 +31,13 @@ Probado: carga y arranca en Flycast y en consola real con GDEMU; el menú comple
 El guardado en la VMU funcionó en consola según un reporte de tercero
 relatado el 27-nov ([informe](../../docs/research/runtime/dreamcast-vmu-ranuras-2026-11-27.md)); los cambios de ese informe están sin probar en consola.
 
-Menú: por jugador JAPAN (defecto) / CHILE / NEOGEO-CD / MEXICO / CUSTOM 1-2 (`A` edita un CUSTOM: A,B,X,Y,C,Z -> LP,HP,LK,HK,E,NONE,STOCK).
-Los gatillos siguen en E. Los CUSTOM no se guardan. Pruebas de host: `test_apply.c`, `test_builder.py`.
+Menú: por jugador JAPAN (defecto) / CHILE / NEOGEO-CD / MEXICO / … / CUSTOM 1-2. `A` edita un CUSTOM: cualquier botón (A,B,X,Y,C,Z) -> LP,HP,LK,HK,E, las hotkeys HP+LP, HK+LK, LP+LK, HP+HK, COIN, NONE o STOCK. De fábrica Z = E y los CUSTOM en STOCK. COIN es opcional y pide compilar con `FREEPLAY=0` (ver `button-layer/README.md`).
+L actúa como Z y R como C.
+
+**Reset:** START+A+B+X+Y durante 1 s (mando del puerto A) vuelve al menú de la consola, en este menú y dentro del juego (`RESET_*` en `layer.py`).
+**Logo en la VMU:** `vmu_logo.h`, en todas las pantallas LCD conectadas; se envía al abrir el menú y al arrancar el juego. Ninguno de los dos está probado aún en consola.
+
+Los CUSTOM se guardan en la VMU; los guardados anteriores (versión 1) se convierten. Pruebas de host: `test_apply.c`, `test_builder.py`.
 
 Pantalla: dos «cajitas» (P1 y P2) a la vez, cada una con la disposición de un stick (X Y Z arriba, A B C abajo).
 Controles: izquierda/derecha cambia de jugador, arriba/abajo cambia el layout, `A` edita un CUSTOM, START arranca.

@@ -26,14 +26,15 @@ static int choice[2];
 /* Bloque opcional que el builder web parchea en el binario del loader: layout inicial de P1/P2 y CUSTOM 1/2.
  * El valor por defecto es JAPAN/JAPAN y CUSTOM en STOCK; el menu de la consola y la VMU siguen funcionando igual. */
 #define WEB_CFG_MAGIC "KOFXICFG"
+#define WEB_CFG_VERSION 2           /* 2: numeración de funciones con hotkeys y COIN; la 1 tenía NONE = 5 y STOCK = 6 */
 #define WEB_CFG_OFF_CHOICE 9
 #define WEB_CFG_OFF_CUSTOM 11
 #define WEB_CFG_LEN (WEB_CFG_OFF_CUSTOM + N_CUSTOM * LAYER_N_BTN + 1)
 static unsigned char web_cfg[WEB_CFG_LEN] = {
-    'K','O','F','X','I','C','F','G', 1, 0, 0,
+    'K','O','F','X','I','C','F','G', WEB_CFG_VERSION, 0, 0,
     LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT,
     LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT, LAYER_FN_DEFAULT,
-    0x9a                       /* suma de los bytes 0..22; se recalcula al parchear */
+    (593 + WEB_CFG_VERSION + N_CUSTOM * LAYER_N_BTN * LAYER_FN_DEFAULT) & 255   /* 593 = suma de "KOFXICFG"; suma de los bytes 0..22; se recalcula al parchear */
 };
 #ifndef INTRO_TOGGLE
 #define INTRO_TOGGLE 0          /* 1: el builder puso el toggle de la música de la intro (driver propio) */
@@ -59,7 +60,7 @@ static void choice_name(int c, char *out, int n) {
 static int eff_fn(const unsigned char *fn, int b) { return fn[b] >= LAYER_FN_DEFAULT ? native_fn[b] : fn[b]; }
 static int web_cfg_ok(void) {
     unsigned sum = 0;
-    if (memcmp(web_cfg, WEB_CFG_MAGIC, 8) || web_cfg[8] != 1) return 0;
+    if (memcmp(web_cfg, WEB_CFG_MAGIC, 8) || web_cfg[8] != WEB_CFG_VERSION) return 0;
     for (int i = 0; i < WEB_CFG_LEN - 1; i++) sum += web_cfg[i];
     if ((unsigned char)sum != web_cfg[WEB_CFG_LEN - 1]) return 0;
     for (int p = 0; p < 2; p++) if (web_cfg[WEB_CFG_OFF_CHOICE + p] >= N_CHOICE) return 0;
@@ -119,7 +120,7 @@ static void draw_box(int p, int focused, int cursor) {
             gfx_frame(cx, cy, CELL_W, CELL_H, cur ? 2 : 1, cur ? COL_Y : COL_DIM);
             gfx_text(cx + 6, cy + 4, layer_btn_names[b], COL_G, cur ? 0x4a69 : COL_BG);
             const char *f = layer_fn_names[eff_fn(fn, b)];
-            text_center(cx, cy + 32, CELL_W, f, fn[b] >= LAYER_FN_DEFAULT && choice[p] >= LAYER_N_LAYOUTS ? COL_G : COL_W,
+            text_center(cx, cy + 32, CELL_W, f, fn[b] == LAYER_FN_COIN ? COL_Y : fn[b] >= LAYER_FN_DEFAULT && choice[p] >= LAYER_N_LAYOUTS ? COL_G : COL_W,
                         cur ? 0x4a69 : COL_BG);
         }
 }
@@ -167,13 +168,13 @@ static void draw_main(int focus) {
     draw_panel(help, nhelp);
 }
 static void draw_editor(int port, int cursor_btn) {
-    static const char *const help[] = {"D-PAD: BUTTON", "A: NEXT FUNCTION", "X: PREVIOUS", "Y: RESET (STOCK)", "B: BACK"};
+    static const char *const help[] = {"D-PAD: BUTTON", "A: NEXT FUNCTION", "X: PREVIOUS", "Y: RESET (STOCK)", "L = Z   R = C", "B: BACK"};
     char t[48];
     snprintf(t, sizeof t, "EDIT CUSTOM %d  (P%d)", (choice[port] - LAYER_N_LAYOUTS + 1) % 10, port + 1);
     draw_title(t);
     draw_box(port, 1, cursor_btn);
     draw_box(port ^ 1, 0, -1);
-    draw_panel(help, 5);
+    draw_panel(help, 6);
 }
 
 /* Pantalla de cheats: una fila por cheat; cursor = fila resaltada. */
