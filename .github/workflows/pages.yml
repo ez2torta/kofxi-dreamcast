@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", "dreamcast/gdi-from-rom/dc_conversion.json", "Makefile", ".github/workflows/pages.yml"]
+    paths: ["web/**", "dreamcast/gdi-from-rom/dc_conversion.json", "dreamcast/gdi-from-rom/nvram_unlocked.bin", "dreamcast/games/ngbc/**", "Makefile", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: write

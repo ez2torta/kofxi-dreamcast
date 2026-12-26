@@ -1,7 +1,7 @@
 /* Lógica de parcheo del juego en RAM (sin KOS: se prueba en el host). */
 #pragma once
 #include <string.h>
-#include "layer_data.h"
+#include "game.h"
 #include "madgear_opt.h"
 #if HAVE_MADGEAR
 #include "madgear_data.h"
@@ -11,7 +11,7 @@
  * Mismo formato que layer.py table_for; se comprueba en el host contra el modelo de referencia. */
 static void layer_build_table(const unsigned char fn[LAYER_N_BTN], unsigned char *out) {
     unsigned short w[LAYER_TABLE_SIZE / 2];
-    unsigned n = 0, allsrc = 0;
+    unsigned n = 0, allsrc = LAYER_COIN_ALWAYS ? LAYER_COIN_BIT : 0;
     memset(w, 0, sizeof w);
     for (unsigned i = 0; i < LAYER_N_BTN; i++) {
         if (fn[i] >= LAYER_FN_DEFAULT) continue;
@@ -28,6 +28,24 @@ static void layer_build_table(const unsigned char fn[LAYER_N_BTN], unsigned char
     }
 }
 
+#ifdef LAYER_N_EDITS
+/* Capa por zonas (NGBC): cada una con sus bytes nuevos y la suma FNV-1a de lo que debe haber antes. La moneda y el reset van siempre y no
+ * hay cheats (cheat_mask se ignora). 0 = aplicado, -1 = el juego no es el esperado (NO se escribe nada). */
+static unsigned layer_fnv(const unsigned char *p, unsigned n) {
+    unsigned v = 0x811c9dc5u;
+    while (n--) v = (v ^ *p++) * 0x01000193u;
+    return v;
+}
+static int apply_layer(unsigned char *img, const unsigned char tables[2][LAYER_TABLE_SIZE], unsigned cheat_mask) {
+    (void)cheat_mask;
+    for (unsigned i = 0; i < LAYER_N_EDITS; i++)
+        if (layer_fnv(img + (layer_edits[i].addr - LAYER_LOAD_BASE), layer_edits[i].len) != layer_edits[i].old_fnv) return -1;
+    for (unsigned i = 0; i < LAYER_N_EDITS; i++)
+        memcpy(img + (layer_edits[i].addr - LAYER_LOAD_BASE), layer_new + layer_edits[i].off, layer_edits[i].len);
+    memcpy(img + (LAYER_TABLES_ADDR - LAYER_LOAD_BASE), tables, 2 * LAYER_TABLE_SIZE);
+    return 0;
+}
+#else
 /* 1 si alguna de las dos tablas tiene la moneda como salida de un par (palabras 2, 4, ... de la tabla). */
 static int layer_tables_have_coin(const unsigned char tables[2][LAYER_TABLE_SIZE]) {
     for (int p = 0; p < 2; p++)
@@ -127,6 +145,8 @@ static int apply_layer(unsigned char *img, const unsigned char tables[2][LAYER_T
     memcpy(AT(LAYER_HOOK_POOL), layer_pool_patch, sizeof layer_pool_patch);
     return 0;
 }
+
+#endif  /* LAYER_N_EDITS */
 
 /* Mad Gear + rematch rápido v11 (madgear_data.h, generado por gen_madgear_data.py): delta de 904 B en 19 tramos (incluye el contador de daño del combo) sobre el juego
  * original. Comprueba TODOS los bytes esperados antes de escribir; 0 = aplicado, -1 = el juego no es el original (NO se escribe nada;

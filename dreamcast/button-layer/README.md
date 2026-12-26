@@ -7,6 +7,8 @@ TEST ni el BUTTON SETTINGS del save. Contexto y evidencia:
 **Estado:** probado en hardware (GDEMU) para los layouts de ambos jugadores y los cheats; **los gatillos como Z y C están probados
 solo en el host** (intérprete SH-4 mínimo, que además ejecuta el código real del juego cuando se da `KOFXI_TRACK04`).
 
+`sh4layer.py` tiene lo común con NGBC (ensamblador y stub); la capa de NGBC está en [`../games/ngbc/layer.py`](../games/ngbc/layer.py).
+
 ## Qué hace
 
 - Gancho de 6 bytes en `0x8C021190` (dentro de la función de `0x8C021170`): salta a un

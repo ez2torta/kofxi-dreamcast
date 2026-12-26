@@ -19,7 +19,10 @@ cambiados respecto del readme del port. Aquí van en las dos copias los que usa 
 la que su cabecera marca como válida y más nueva), la asignación de su readme (X=LP, A=LK, Y=HP, B=HK) y sobre la que se armaron los
 layouts del loader; y se recalculan los CRC en cada cabecera que tenga el id 2 activo.
 
-  python3 -I nvram.py --lang en --out nvram.bin [--no-freeplay]
+NGBC usa la misma librería y el mismo registro SXA_CREDIT_CONF: de su NVRAM (../games/ngbc/nvram.bin, de ngbc-dreamcast, sin free play)
+solo se cambia ese byte. Su idioma no se toca.
+
+  python3 -I nvram.py --lang en --out nvram.bin [--no-freeplay] [--game ngbc]
 """
 import argparse, hashlib, struct, sys, zlib
 from pathlib import Path
@@ -27,6 +30,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BASE = HERE / "nvram_unlocked.bin"
 BASE_SHA = "3bfe4ce0d5caf7397c12e4029ee342837214a1836f3891718f9737024dd897fb"
+NGBC_BASE = HERE.parent / "games" / "ngbc" / "nvram.bin"
+NGBC_SHA = "0c80b846274ac6bd3d362eb3e9e266895aab72d5111649722fa56d5775d1c047"
 SIZE = 0x4000                       # la cola mide 8 sectores; el juego lee los primeros 0x3000
 LANGS = {"ja": 0, "en": 1, "es": 2}
 CREDIT = ((0x120, 0x148), 0x28, 0x14)
@@ -77,7 +82,15 @@ def _set_game_page(buf, page_id, offs, data):
         raise ValueError("ninguna cabecera de respaldo tiene activa la página %d" % page_id)
 
 
-def build(lang="en", freeplay=True):
+def build(lang="en", freeplay=True, game="kofxi"):
+    if game == "ngbc":
+        buf = bytearray(NGBC_BASE.read_bytes())
+        if hashlib.sha256(buf).hexdigest() != NGBC_SHA:
+            raise SystemExit("la nvram.bin de NGBC es distinta de la esperada (SHA-256)")
+        if lang != "en":
+            raise SystemExit("NGBC: el idioma no se puede cambiar (solo en)")
+        _patch(buf, CREDIT, 0, 1 if freeplay else 0)
+        return bytes(buf)
     base = BASE.read_bytes()
     if hashlib.sha256(base).hexdigest() != BASE_SHA:
         raise SystemExit("nvram_unlocked.bin distinto del esperado (SHA-256)")
@@ -94,7 +107,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--lang", default="en", choices=sorted(LANGS))
     ap.add_argument("--no-freeplay", action="store_true")
+    ap.add_argument("--game", default="kofxi", choices=["kofxi", "ngbc"])
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    Path(a.out).write_bytes(build(a.lang, not a.no_freeplay))
+    Path(a.out).write_bytes(build(a.lang, not a.no_freeplay, a.game))
     print("NVRAM escrita en", a.out)

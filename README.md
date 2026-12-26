@@ -9,6 +9,9 @@ pick button layouts and cheats before the game starts. No ROMs, disc images or B
 > conversion of the game program used here is his, included unmodified and credited. This project rebuilds that port
 > from the ROMs and adds a loader on top. See [NOTICE.md](NOTICE.md).
 
+**It also builds NeoGeo Battle Coliseum** with the same loader: `GAME=ngbc` (or drop its set in the web builder). See
+[NGBC](#neogeo-battle-coliseum).
+
 ## Web builder
 **No toolchain needed:** https://ez2torta.github.io/kofxi-dreamcast/ — drop your ROMs (or the set's `.zip`) and download
 the GDI. Everything runs in your browser; the ROMs are never uploaded. It produces the same disc as `make dc-gdi`
@@ -44,6 +47,18 @@ make dc-test     # host tests; anything missing is skipped
 
 Burn or copy `build/gdi-kofxi` to your ODE (GDEMU, etc.) or load it in an emulator.
 
+### NeoGeo Battle Coliseum
+```sh
+make dc-gdi GAME=ngbc               # build/gdi-ngbc, free play
+make dc-gdi GAME=ngbc FREEPLAY=0    # coins: the menu starts on JAPAN+COIN (L = coin)
+```
+- Put `ngbc.zip` or its loose files (`ax3301…`) in `roms/`: they are found by SHA-256, so names don't matter.
+- The conversion, NVRAM and button layer come from the **ngbc-dreamcast** project ([credits](dreamcast/games/ngbc/NOTICE.md)).
+- The menu has KOF XI's layouts plus JAPAN+COIN. No cheats and no cover (you can add `dreamcast/loader/assets/cover_ngbc.jpg`), and the
+  language can't be chosen. Layouts saved by ngbc-dreamcast are read.
+- Without free play, a layout with no COIN button can't start a game: use JAPAN+COIN or a CUSTOM with COIN.
+- Tested in Flycast with the real BIOS; this builder's disc is still untested on a console.
+
 ### With a reference GDI (optional)
 If you have megavolt's port (the GDI whose `track04.iso` has SHA-256
 `93c36dae070118d1f541d06778e0c70ac6e6589efe4bb78c3bd2224287b1c609`), you can take the boot templates from it instead of
@@ -64,6 +79,7 @@ make dc-gdi                            # now uses TEMPLATES=reference
 | [`dreamcast/loader/`](dreamcast/loader/README.md) | loader, menu, cheats and final disc assembly |
 | [`dreamcast/button-layer/`](dreamcast/button-layer/README.md) | button remapping |
 | [`dreamcast/gdi-from-rom/`](dreamcast/gdi-from-rom/README.md) | Atomiswave ROMs → base GDI |
+| `dreamcast/games/` | per-game settings and NGBC's own files |
 | `dreamcast/audio-mapeo/` | PS2 music mapping |
 | [`web/`](web/README.md) | static web builder (GitHub Pages) |
 | `src/` | ROM decryption and filesystem |
@@ -72,5 +88,5 @@ make dc-gdi                            # now uses TEMPLATES=reference
 The internal docs and code comments are in Spanish.
 
 ## License
-Code written for this project: [MIT](LICENSE). megavolt's conversion, the cover art, `third_party/` and `src/aw_crypto.py` keep their own
-terms; see [NOTICE.md](NOTICE.md). The King of Fighters XI is © SNK. Unofficial fan project.
+Code written for this project: [MIT](LICENSE). megavolt's conversion, NGBC's conversion, the cover art, `third_party/` and `src/aw_crypto.py` keep their own
+terms; see [NOTICE.md](NOTICE.md). The King of Fighters XI and NeoGeo Battle Coliseum are © SNK. Unofficial fan project.

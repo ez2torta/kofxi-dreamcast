@@ -1,4 +1,4 @@
-/* Loader mínimo de button config para el GDI Dreamcast de KOF XI.
+/* Loader mínimo de button config para los GDI de Dreamcast de KOF XI y NGBC (game.h elige el juego).
  *
  * Patrón de senkosp2dreamcast (loader/main.c + kit/loader/handoff.S): KOS enlaza este
  * programa en 0x8C010000, la misma dirección donde va el juego. Por eso el juego se lee
@@ -9,10 +9,14 @@
  * Con menú el parche va siempre: lleva el reset START+A+B+X+Y (1 s -> menú de la consola). Con LOADER_MENU=0 no se toca ni un byte. */
 #include <kos.h>
 #include <string.h>
-#include "layer_data.h"
+#include "game.h"
 #include "apply_layer.h"
 #include "layout_store.h"
+#ifdef GAME_NGBC
+#include "vmu_logo_ngbc.h"
+#else
 #include "vmu_logo.h"
+#endif
 
 #ifndef LOADER_MENU
 #define LOADER_MENU 1           /* 0: sin menú, todo PORT (comprobación B3) */
@@ -20,17 +24,12 @@
 #ifndef LOADER_STAGE
 #define LOADER_STAGE 0          /* diagnóstico: 1 = para tras iniciar KOS, 2 = tras leer el juego del GD, 3 = tras parchear; 0 = completo */
 #endif
-#ifndef GAME_READ_SECTORS
-#define GAME_READ_SECTORS 640u  /* se leen 640 sectores: el juego (582) + 58 de relleno. Leer los últimos sectores del track
-                                   devuelve basura en la consola real (GDEMU) sin dar error; make_gdi.py añade 64 de ceros */
-#endif
+/* GAME_READ_SECTORS y GAME_SECTORS vienen de game.h. Se lee el juego + 58 sectores de relleno: leer los últimos sectores del track
+   devuelve basura en la consola real (GDEMU) sin dar error; make_gdi.py añade 64 de ceros */
 #ifndef GAME_LBA
 #define GAME_LBA 450256u        /* LBA del .gdi: track04 = loader (256 sectores) + juego; ver make_gdi.py */
 #endif
 #define GAME_FAD (GAME_LBA + 150u)   /* KOS lee por FAD = LBA del GDI + 150 */
-#ifndef GAME_SECTORS
-#define GAME_SECTORS 582u       /* 1,189,920 B útiles -> 582 sectores de 2048 */
-#endif
 #define GAME_ENTRY 0x8c010000u  /* entrada = base de carga (verificar en B3, ver README) */
 
 /* RAM alta: bajo la pila de KOS (0x8d000000), sobre el loader y su heap. */
@@ -110,6 +109,7 @@ static void editor(int port) {
     }
 }
 
+#if LAYER_N_CHEATS
 /* ---- cheats: A conmuta, B vuelve (START sale al arranque del juego) ----- */
 static int cheats_screen(void) {          /* 1 = START (arrancar) */
     int cur = 0;
@@ -125,6 +125,7 @@ static int cheats_screen(void) {          /* 1 = START (arrancar) */
         if (e) draw_cheats(cur);
     }
 }
+#endif
 
 /* ---- pantalla principal: las dos cajitas a la vez ----------------------- */
 static void menu_run(void) {
@@ -135,6 +136,7 @@ static void menu_run(void) {
     for (;;) {
         uint32 e = edge();
         if (e & CONT_START) { vmu_save(); return; }
+#if LAYER_N_CHEATS
         if (e & CONT_Y) {
             int boot = cheats_screen();
             if (boot) { vmu_save(); return; }
@@ -142,6 +144,7 @@ static void menu_run(void) {
             draw_cover();
             e = 1;
         }
+#endif
 #if HAVE_MADGEAR
         if (e & CONT_X) madgear_on ^= 1;
 #endif

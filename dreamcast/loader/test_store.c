@@ -56,6 +56,20 @@ int main(void) {
         memcpy(t, f, sizeof t); t[4] = (unsigned char)v; fix_sum(t);
         CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otra versión");
     }
+#ifdef LS_V1_CUSTOM_ONLY
+    /* versión 1 de ngbc-dreamcast: byte 5 a 0, choice = slot CUSTOM, funciones hasta NONE */
+    int v1ch[2] = {LAYER_N_LAYOUTS + 1, LAYER_N_LAYOUTS};
+    unsigned char old[N_CUSTOM][LAYER_N_BTN];
+    memcpy(t, f, sizeof t); t[4] = 1; t[5] = 0; t[7] = 1; t[8] = 0;
+    for (int i = 0; i < N_CUSTOM; i++) for (int j = 0; j < LAYER_N_BTN; j++)
+        t[LS_HDR + i * LAYER_N_BTN + j] = old[i][j] = (unsigned char)((i * LAYER_N_BTN + j) % (LAYER_FN_NONE + 1));
+    fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, v1ch, old) == 1, "versión 1 de ngbc-dreamcast convertida");
+    t[7] = N_CUSTOM; fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, v1ch, old) == 0, "versión 1 con slot inexistente");
+    t[7] = 1; t[LS_HDR] = LAYER_FN_DEFAULT; fix_sum(t);
+    CHECK(try_load(t, LS_FILE_SIZE, v1ch, old) == 0, "versión 1 con función inexistente");
+#else
     /* versión 1 (NONE = 5, STOCK = 6): se convierte sin perder los CUSTOM guardados */
     static const unsigned char v1[7] = {0, 1, 2, 3, 4, LAYER_FN_NONE, LAYER_FN_DEFAULT};
     unsigned char old[N_CUSTOM][LAYER_N_BTN];
@@ -68,6 +82,7 @@ int main(void) {
     CHECK(try_load(t, LS_FILE_SIZE, ch, old) == 1, "versión 1 convertida");
     t[LS_HDR] = 7; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, old) == 0, "versión 1 con función inexistente");
+#endif
     memcpy(t, f, sizeof t); t[6] = N_CUSTOM + 1; fix_sum(t);
     CHECK(try_load(t, LS_FILE_SIZE, ch, cu) == 0, "otro número de slots");
 

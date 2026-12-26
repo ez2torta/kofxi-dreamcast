@@ -16,6 +16,10 @@ gcc -o /tmp/t dreamcast/loader/test_apply.c    # prueba de apply_layer en el hos
 python3 -I dreamcast/loader/make_gdi.py --src "<carpeta GDI>" [--unpatch-layer] --out build/dc-loader-gdi
 ```
 
+**NGBC:** `make -C dreamcast/loader GAME=ngbc` compila el mismo código con `game_ngbc.h` y deja `build_ngbc/1ST_READ.BIN`. Lo que cambia por juego
+(título, sectores, magia de `web_cfg`, archivo de la VMU `NGBCLAYOUT`) está en `game_*.h`. No tiene cheats ni Mad Gear y su capa se aplica por zonas con
+sumas de comprobación (`main_edits` en `gen_layer_header.py`).
+
 Disco armado: `track03` igual salvo el largo del registro de `1ST_READ.BIN`; `track04` = loader
 (256 sectores) + `track04` original del juego (LBA 450256 = FAD 450406) + **64 sectores de ceros de relleno**. El loader lee 640
 sectores (`GAME_READ_SECTORS`): en la consola real (GDEMU) leer los últimos sectores del track devuelve basura sin error y
@@ -43,7 +47,7 @@ Pantalla: dos «cajitas» (P1 y P2) a la vez, cada una con la disposición de un
 Controles: izquierda/derecha cambia de jugador, arriba/abajo cambia el layout, `A` edita un CUSTOM, START arranca.
 Editor: cruceta sobre la cuadrícula, `A` función siguiente, `X` anterior, `Y` reset a STOCK, `B` vuelve.
 El dibujo vive en `menu_draw.h` (sin KOS). Vista previa en el host, con comprobación de límites de pantalla:
-`gcc -o /tmp/prev test_menu_preview.c && python3 -I preview_menu.py /tmp/prev main out.png assets/cover.rgb565`
+`gcc -o /tmp/prev test_menu_preview.c && python3 -I preview_menu.py /tmp/prev main out.png build/cover.rgb565`
 (modos `main`, `main2`, `edit`; la fuente de la vista previa es una aproximación, la geometría es la real).
 
 Guardado: los 2 slots CUSTOM y el layout elegido por jugador se guardan en la VMU como `KOFXILAYOUT` (23 bytes útiles en 1 bloque de 512;
