@@ -65,9 +65,20 @@ class T(unittest.TestCase):
         self.assertEqual(m[0x2038:0x2042], N.BUTTONS)
 
     def test_ngbc(self):
-        """Solo GAME MODE y su CRC, en las dos copias; sin free play es la NVRAM de ngbc-dreamcast tal cual."""
+        """Solo cambian GAME MODE, BUTTON SETTINGS (0,3,1,4,2, medido en el juego) y sus CRC."""
+        base = N.NGBC_BASE.read_bytes()
+        self.assertEqual(base[0x202E:0x2038], bytes.fromhex("00000100030004000200"))      # la copia que el juego cargaba: 0,1,3,4,2
         off, on = N.build("en", False, "ngbc"), N.build("en", True, "ngbc")
-        self.assertEqual(off, N.NGBC_BASE.read_bytes())
+        for b in (off, on):
+            for h in N.HEADERS:
+                self.assertTrue(N._header_ok(b, h, N.NGBC_HEADER_MAGIC))
+                for k, o in enumerate(N.NGBC_BUTTONS_OFFS):
+                    self.assertEqual(b[o:o + 10], N.NGBC_BUTTONS)
+                    self.assertEqual(struct.unpack_from("<I", b, h + 0x0C + 8 * N.BUTTONS_ID + 4 * k)[0], zlib.crc32(b[o:o + 10]))
+        self.assertEqual(struct.unpack("<5H", N.NGBC_BUTTONS), (0, 3, 1, 4, 2))
+        allowed = {o + k for o in N.NGBC_BUTTONS_OFFS for k in range(10)}
+        allowed |= {h + k for h in N.HEADERS for k in [*range(0x1C, 0x24), *range(0x44, 0x48)]}
+        self.assertLessEqual({i for i in range(len(base)) if off[i] != base[i]}, allowed)
         self.assertEqual(len(on), N.SIZE)
         for s in (0x120, 0x148):
             self.assertEqual(on[s], 1); self.assertTrue(crc_ok(on, s, 0x28, 0x14))

@@ -20,7 +20,9 @@ la que su cabecera marca como válida y más nueva), la asignación de su readme
 layouts del loader; y se recalculan los CRC en cada cabecera que tenga el id 2 activo.
 
 NGBC usa la misma librería y el mismo registro SXA_CREDIT_CONF: de su NVRAM (../games/ngbc/nvram.bin, de ngbc-dreamcast, sin free play)
-solo se cambia ese byte. Su idioma no se toca.
+se cambian ese byte y BUTTON SETTINGS (copias en 0x202E y 0x2038, cabeceras con magia 0x05077250). En NGBC la página se lee así (medido en el juego): la posición es el botón
+(B, Y, A, X, E) y el valor el golpe (0 HK, 1 LK, 3 HP, 4 LP, 2 E). El juego usa la copia 0,1,3,4,2 (A = puño fuerte e Y = patada débil, al
+revés de lo que dice el loader); se pone 0,3,1,4,2, que es lo que trae la otra copia, en las dos. Su idioma no se toca.
 
   python3 -I nvram.py --lang en --out nvram.bin [--no-freeplay] [--game ngbc]
 """
@@ -41,6 +43,9 @@ BUTTONS = bytes.fromhex("03000000040001000200")   # 3,0,4,1,2: copia 1 de la NVR
 BUTTONS_ID = 2
 HEADERS = (0x20, 0x80)
 HEADER_MAGIC = 0x01234567          # bytes 67 45 23 01
+NGBC_BUTTONS_OFFS = (0x202E, 0x2038)   # NGBC: la misma página, en otro sitio
+NGBC_HEADER_MAGIC = 0x05077250
+NGBC_BUTTONS = bytes.fromhex("00000300010004000200")   # 0,3,1,4,2: B=HK Y=HP A=LK X=LP C=E (medido en el juego)
 
 
 def _crc(rec, crc_off):
@@ -59,18 +64,18 @@ def _patch(buf, spec, byte, value):
         struct.pack_into("<I", buf, s + crc_off, _crc(buf[s:s + size], crc_off))
 
 
-def _header_ok(buf, h):
-    return struct.unpack_from("<I", buf, h)[0] == HEADER_MAGIC and \
+def _header_ok(buf, h, magic=HEADER_MAGIC):
+    return struct.unpack_from("<I", buf, h)[0] == magic and \
         struct.unpack_from("<I", buf, h + 0x44)[0] == zlib.crc32(bytes(buf[h:h + 0x44]))
 
 
-def _set_game_page(buf, page_id, offs, data):
+def _set_game_page(buf, page_id, offs, data, magic=HEADER_MAGIC):
     """Escribe las dos copias de una página de ajustes del juego y sus CRC en las cabeceras de respaldo que la tienen activa."""
     for o in offs:
         buf[o:o + len(data)] = data
     done = 0
     for h in HEADERS:
-        if not _header_ok(buf, h):
+        if not _header_ok(buf, h, magic):
             raise ValueError("cabecera de respaldo en 0x%X inválida: base inesperada" % h)
         if not buf[h + 5 + page_id]:
             continue
@@ -90,6 +95,7 @@ def build(lang="en", freeplay=True, game="kofxi"):
         if lang != "en":
             raise SystemExit("NGBC: el idioma no se puede cambiar (solo en)")
         _patch(buf, CREDIT, 0, 1 if freeplay else 0)
+        _set_game_page(buf, BUTTONS_ID, NGBC_BUTTONS_OFFS, NGBC_BUTTONS, NGBC_HEADER_MAGIC)
         return bytes(buf)
     base = BASE.read_bytes()
     if hashlib.sha256(base).hexdigest() != BASE_SHA:

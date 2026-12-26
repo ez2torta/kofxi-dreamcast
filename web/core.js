@@ -255,12 +255,12 @@ export function buildNvram(base, lang = "en", freeplay = true) {
   return buf;
 }
 /** Página de ajustes del juego: dos copias y sus CRC32 en las cabeceras de respaldo (0x20 y 0x80) que la tienen activa (ver nvram.py). */
-function setGamePage(buf, id, offs, data) {
+function setGamePage(buf, id, offs, data, magic = 0x01234567) {
   const v = new DataView(buf.buffer);
   for (const o of offs) buf.set(data, o);
   let done = 0;
   for (const h of [0x20, 0x80]) {
-    if (v.getUint32(h, true) !== 0x01234567 || v.getUint32(h + 0x44, true) !== crc32(buf.subarray(h, h + 0x44)))
+    if (v.getUint32(h, true) !== magic || v.getUint32(h + 0x44, true) !== crc32(buf.subarray(h, h + 0x44)))
       throw new Error("NVRAM base: cabecera de respaldo en 0x" + h.toString(16) + " inválida");
     if (!buf[h + 5 + id]) continue;
     offs.forEach((o, k) => v.setUint32(h + 0x0C + 8 * id + 4 * k, crc32(buf.subarray(o, o + data.length)), true));
@@ -269,10 +269,11 @@ function setGamePage(buf, id, offs, data) {
   }
   if (!done) throw new Error("NVRAM base: ninguna cabecera tiene activa la página " + id);
 }
-/** NVRAM de NGBC (de ngbc-dreamcast, sin free play): solo cambia GAME MODE. */
+/** NVRAM de NGBC (de ngbc-dreamcast, sin free play): cambian GAME MODE y BUTTON SETTINGS. */
 export function buildNvramNgbc(base, freeplay = true) {
   const buf = new Uint8Array(base);
   patchRecord(buf, [[0x120, 0x148], 0x28, 0x14], 0, freeplay ? 1 : 0);
+  setGamePage(buf, 2, [0x202e, 0x2038], hex("00000300010004000200"), 0x05077250);     // BUTTON SETTINGS 0,3,1,4,2 (ver nvram.py)
   return buf;
 }
 const NGBC_NVRAM_SHA = "0c80b846274ac6bd3d362eb3e9e266895aab72d5111649722fa56d5775d1c047";
