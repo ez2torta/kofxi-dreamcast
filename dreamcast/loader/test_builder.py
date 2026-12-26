@@ -56,6 +56,7 @@ put(img, L.HOOK_ADDR, L.HOOK_ORIG)
 put(img, L.HOOK_POOL, bytes.fromhex("0000ffff"))
 for a, orig_lit in L.TRIG_LITERALS.items():                  # literales de gatillo de fábrica
     put(img, a, orig_lit)
+put(img, L.LIMIT_ADDR - len(L.LIMIT_STUB), L.LIMIT_STUB)     # la función anulada donde va el limitador de moneda
 img0 = bytes(img)                                            # sin el sitio de la moneda (el loader debe rechazarla)
 put(img, L.COIN_INSN - 2, struct.pack("<H", 0xD100 | (POOL - ((L.COIN_INSN - 2 + 4) & ~3)) // 4))
 put(img, L.COIN_INSN, L.COIN_INSN_DC)

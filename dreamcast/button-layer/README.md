@@ -9,6 +9,10 @@ solo en el host** (intérprete SH-4 mínimo, que además ejecuta el código real
 
 `sh4layer.py` tiene lo común con NGBC (ensamblador y stub); la capa de NGBC está en [`../games/ngbc/layer.py`](../games/ngbc/layer.py).
 
+**Pulso de moneda:** entre el stub y la rutina de moneda va un limitador (`build_coin_limit`): aunque el botón siga apretado, la moneda dura 8 lecturas
+(~130 ms) y hay que soltar para meter otra. Sin él, el juego da `COIN ERROR` y se cuelga. Va en el cuerpo de una función de la placa que la conversión anula
+(KOF XI `0x8C0FBE34`, NGBC `0x8C122D54`); el loader comprueba que siga anulada.
+
 ## Qué hace
 
 - Gancho de 6 bytes en `0x8C021190` (dentro de la función de `0x8C021170`): salta a un

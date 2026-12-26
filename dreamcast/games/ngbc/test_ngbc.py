@@ -55,6 +55,7 @@ def poll(m, slot, pressed=(), lt=0, rt=0, extra=0):
 def coin(m):
     m.call(0x8C11BBC4, (), sp=0x8C780000); return m.rd(0x8C4654F5, 1), m.rd(0x8C4654F4, 1)
 rnd = random.Random(1); n = 0
+PULSE = L.COIN_PULSE
 fixed = [(COIN, COIN, None), ({}, {}, None)] + [(L.LAYOUTS[a], L.LAYOUTS[L.MENU[(i + 1) % len(L.MENU)]], ["p", str(i), str((i + 1) % len(L.MENU))]) for i, a in enumerate(L.MENU)]
 for k in range(len(fixed) + 40):
     if k < len(fixed):
@@ -62,7 +63,7 @@ for k in range(len(fixed) + 40):
     else:
         (l1, l2), args = [{b: rnd.choice(L.FUNCS) for b in L.BTN if rnd.random() < .85} for _ in range(2)], None
     ls = (l1, l2)
-    m = machine(image(l1, l2, args)); m.wr(0x8C167240, 4, k & 1); hist = {}
+    m = machine(image(l1, l2, args)); m.wr(0x8C167240, 4, k & 1); hist = {}; held = {}
     for _ in range(150):
         slot = rnd.choice((0, 6)); p = [b for b in L.BTN if rnd.random() < .3]; lt, rt = rnd.choice((0, 0xA5, 255)), rnd.choice((0, 0xA5, 255))
         ex = rnd.choice((0, 8, 16, 32, 64, 128, 1 << 11))
@@ -75,7 +76,8 @@ for k in range(len(fixed) + 40):
         for b in eff: want |= L.FUNC_OUT[lay[b]] if b in lay else L.SRC[b]
         got = poll(m, slot, p, lt, rt, ex) & 0xFFFF
         assert got == want & ~L.COIN_BIT, (ls, slot, p, lt, rt, hex(got), hex(want))
-        assert m.rd(L.COIN_STATE + slot, 1) == bool(want & L.COIN_BIT); n += 1
+        held[slot] = held.get(slot, 0) + 1 if want & L.COIN_BIT else 0
+        assert m.rd(L.COIN_STATE + slot, 1) == (0 < held[slot] <= PULSE), (slot, held[slot]); n += 1
 print("OK: %d lecturas del mando (%d configuraciones: menú, STOCK y al azar; 2 jugadores, L/R, hotkeys); C == layer.py" % (n, len(fixed) + 40))
 m = machine(image(COIN, COIN))
 for slot, bit in ((0, 1), (6, 2)):
@@ -85,6 +87,15 @@ for slot, bit in ((0, 1), (6, 2)):
         pulses += bool(edge & bit) if lt else 0
     print("OK: P%d, 2 pulsaciones de L ->" % (slot // 6 + 1), "pulsos", pulses)
     assert pulses
+m = machine(image(COIN, COIN))
+for slot, bit in ((0, 1), (6, 2)):
+    coin(m); seen = []; pulses = 0
+    for _ in range(600):                           # 10 s apretada
+        poll(m, slot, (), 255); st, edge = coin(m); seen.append(st); pulses += bool(edge & bit and st)
+    assert seen == [bit] * PULSE + [0] * (600 - PULSE) and pulses == 1, (slot, pulses, seen[:20])
+    poll(m, slot); coin(m); poll(m, slot, (), 255); assert coin(m)[0] == bit
+    poll(m, slot); coin(m)
+    print("OK: P%d, moneda apretada 10 s -> un solo pulso de %d lecturas; al soltar vuelve a contar" % (slot // 6 + 1, PULSE))
 m = machine(image(COIN, COIN)); hit = []
 class Done(Exception): pass
 def rec(mm): hit.append(1); raise Done

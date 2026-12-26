@@ -113,6 +113,7 @@ static int apply_layer(unsigned char *img, const unsigned char tables[2][LAYER_T
     for (unsigned a = LAYER_RESET_ADDR; a < LAYER_RESET_ADDR + sizeof layer_reset_code; a++) if (*AT(a)) return -1;
     if (coin)
         for (unsigned a = LAYER_COIN_ADDR; a < LAYER_COIN_END; a++) if (*AT(a)) return -1;
+    if (coin && memcmp(AT(LAYER_LIMIT_ADDR - sizeof layer_limit_stub), layer_limit_stub, sizeof layer_limit_stub)) return -1;
     for (unsigned i = 0; i < LAYER_N_TRIG; i++)
         if (memcmp(AT(layer_trig_addr[i]), layer_trig_orig + 4 * i, 4)) return -1;
     memcpy(AT(LAYER_RESET_ADDR), layer_reset_code, sizeof layer_reset_code);     /* su estado (LAYER_RESET_STATE) ya está a 0 */
@@ -122,6 +123,7 @@ static int apply_layer(unsigned char *img, const unsigned char tables[2][LAYER_T
         memcpy(AT(LAYER_STUB_ADDR), cheat_mask ? layer_stub_cheat : layer_stub,
                cheat_mask ? sizeof layer_stub_cheat : sizeof layer_stub);
     if (coin) {
+        memcpy(AT(LAYER_LIMIT_ADDR), layer_limit_code, sizeof layer_limit_code);     /* pulso de moneda acotado */
         const unsigned char *code = cheat_mask ? layer_coin_code_cheat : layer_coin_code;
         memcpy(AT(LAYER_COIN_ADDR), code, sizeof layer_coin_code);
         memset(AT(LAYER_COIN_WORD), 0, 4);

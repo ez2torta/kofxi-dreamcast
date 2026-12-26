@@ -103,6 +103,9 @@ def main(out):
     h.append("#define LAYER_COIN_INSN 0x%08xu\n#define LAYER_COIN_SCAN %du\n#define LAYER_COIN_WORD 0x%08xu\n#define LAYER_COIN_IDLE 0x%02xu\n"
              % (layer.COIN_INSN, layer.COIN_SCAN, layer.COIN_WORD, layer.COIN_IDLE))
     h.append("#define LAYER_COIN_ADDR 0x%08xu\n#define LAYER_COIN_END 0x%08xu\n" % (layer.COIN_ADDR, layer.COIN_ADDR + len(layer.build_coin_routine())))
+    h.append("#define LAYER_LIMIT_ADDR 0x%08xu\n" % layer.LIMIT_ADDR)
+    h.append(arr("layer_limit_stub", layer.LIMIT_STUB))
+    h.append(arr("layer_limit_code", layer.S.build_coin_limit(layer.LIMIT_ADDR, layer.COIN_ADDR)))
     h.append(arr("layer_coin_insn_dc", layer.COIN_INSN_DC))
     h.append(arr("layer_coin_insn_aw", layer.COIN_INSN_AW))
     h.append(arr("layer_stub_coin", layer.build_stub(coin=True)[0]))

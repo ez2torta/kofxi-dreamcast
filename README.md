@@ -3,7 +3,7 @@
 *[Leer en español](README.es.md)*
 
 Builds a Dreamcast GDI of **The King of Fighters XI** from **your own Atomiswave ROMs**, with a loader that lets you
-pick button layouts and cheats before the game starts. No ROMs, disc images or BIOS are included; the only game artwork is the loader's cover.
+pick button layouts and cheats before the game starts. No ROMs, disc images or BIOS are included; the only game artwork is the loader's cover (one per game).
 
 > **Credit where it's due:** the first Dreamcast port of KOF XI is **megavolt**'s work. The Atomiswave → Dreamcast
 > conversion of the game program used here is his, included unmodified and credited. This project rebuilds that port
@@ -54,8 +54,9 @@ make dc-gdi GAME=ngbc FREEPLAY=0    # coins: the menu starts on JAPAN+COIN (L = 
 ```
 - Put `ngbc.zip` or its loose files (`ax3301…`) in `roms/`: they are found by SHA-256, so names don't matter.
 - The conversion, NVRAM and button layer come from the **ngbc-dreamcast** project ([credits](dreamcast/games/ngbc/NOTICE.md)).
-- The menu has KOF XI's layouts plus JAPAN+COIN. No cheats and no cover (you can add `dreamcast/loader/assets/cover_ngbc.jpg`), and the
+- The menu has KOF XI's layouts plus JAPAN+COIN. No cheats (the cover is `dreamcast/loader/assets/cover_ngbc.jpg`), and the
   language can't be chosen. Layouts saved by ngbc-dreamcast are read.
+- Holding COIN inserts a single coin (a ~130 ms pulse): the arcade game shows COIN ERROR and hangs if the coin stays in for about a second. Same in KOF XI.
 - Without free play, a layout with no COIN button can't start a game: use JAPAN+COIN or a CUSTOM with COIN.
 - Tested in Flycast with the real BIOS; this builder's disc is still untested on a console.
 

@@ -82,6 +82,8 @@ CHEAT_END = 0x8C03E676          # fin del relleno de ceros (exclusivo)
 CHEAT_RECORDS_ADDR = CHEAT_ADDR + 40
 # --- moneda (ver el docstring): rutina en la cola del relleno de ceros de los cheats; los registros de cheats terminan donde empieza ---
 COIN_ADDR = 0x8C03E638          # rutina de moneda (60 B: 52 de código + 2 literales; acaba en 0x8C03E674)
+LIMIT_ADDR = 0x8C0FBE34         # limitador del pulso de moneda (sh4layer.py), en una rutina de la placa que la conversión anula
+LIMIT_STUB = bytes.fromhex("090009000b000900")     # nop; nop; rts; nop
 COIN_BIT = 1 << 11              # salida de la función COIN en la palabra Maple (el \"D\" del Katana)
 COIN_REG = 0xA0600280           # registro JAMMA de monedas de la placa (0000dcba, activo en bajo)
 COIN_INSN = 0x8C0F4BD2          # lectura del registro: AW `mov.b @r1,r0` (1060); el port DC la cambia por `mov #15,r0` (0fe0)
@@ -212,7 +214,7 @@ def coin_site(img):
 def build_stub(addr=STUB_ADDR, cheats=False, coin=False):
     """Stub común (sh4layer.py) con las direcciones de KOF XI. cheats=False: salta a la rutina de reset (RESET_ADDR); cheats=True: a
     CHEAT_ADDR; coin=True: a la rutina de moneda (COIN_ADDR), que encadena luego a lo anterior."""
-    return S.build_stub(addr, TAB_OFF, THR_ADDR, COIN_ADDR if coin else CHEAT_ADDR if cheats else RESET_ADDR)
+    return S.build_stub(addr, TAB_OFF, THR_ADDR, LIMIT_ADDR if coin else CHEAT_ADDR if cheats else RESET_ADDR)
 
 
 def cheat_records(mask):
@@ -367,6 +369,7 @@ def build_patches(layouts_by_port, cheat_mask=0, coin_pool=None):
         routine = build_coin_routine(cheats=bool(cheat_mask))
         assert COIN_ADDR + len(routine) <= CHEAT_END and COIN_WORD + 4 <= STUB_END
         patches[COIN_ADDR] = routine
+        patches[LIMIT_ADDR] = S.build_coin_limit(LIMIT_ADDR, COIN_ADDR)
         patches[COIN_WORD] = bytes([COIN_IDLE, 0, 0, 0])
         patches[coin_pool] = struct.pack("<I", COIN_WORD)       # el juego lee COIN_WORD en lugar de 0xA0600280
         patches[COIN_INSN] = COIN_INSN_AW                       # mov.b @r1,r0 (el port la había cambiado por mov #15,r0)
@@ -378,8 +381,16 @@ def build_patches(layouts_by_port, cheat_mask=0, coin_pool=None):
 ZERO_ZONES = ((STUB_ADDR, STUB_END), (CHEAT_ADDR, CHEAT_END))
 
 
+def check_limit_zone(img):
+    """El limitador va en el cuerpo de una función que la conversión anula (LIMIT_STUB justo antes): solo así es código muerto."""
+    a = LIMIT_ADDR - LOAD_BASE
+    if bytes(img[a - len(LIMIT_STUB):a]) != LIMIT_STUB:
+        raise SystemExit("la función anulada antes de 0x%08X no está" % LIMIT_ADDR)
+
+
 def unpatch(img):
-    """Revierte la capa sobre una imagen (bytearray): gancho, literales, gatillos y las dos zonas de ceros."""
+    """Revierte la capa sobre una imagen (bytearray): gancho, literales, gatillos y las dos zonas de ceros. El limitador de moneda se queda:
+    está en código muerto y sin el gancho nada salta a él."""
     o = lambda a: a - LOAD_BASE
     img[o(HOOK_ADDR):o(HOOK_ADDR) + 6] = HOOK_ORIG
     img[o(HOOK_POOL):o(HOOK_POOL) + 4] = bytes.fromhex("0000ffff")
@@ -416,6 +427,8 @@ def apply(src, out, layouts_by_port):
         raise SystemExit("track04 demasiado corto")
     check_original(img)
     coin = any(table_has_coin(table_for(layouts_by_port.get(p))) for p in range(2))
+    if coin:
+        check_limit_zone(img)
     for addr, data in build_patches(layouts_by_port, 0, coin_site(img) if coin else None).items():
         o = addr - LOAD_BASE
         img[o:o + len(data)] = data

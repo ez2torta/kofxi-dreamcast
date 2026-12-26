@@ -200,6 +200,13 @@ def fake_image(tables, cheat_mask=0):
     return mem
 
 
+def without_limiter(img):
+    """La imagen sin la zona del limitador de moneda: unpatch la deja, es código muerto."""
+    b = bytearray(img); a = L.LIMIT_ADDR - L.LOAD_BASE
+    b[a:a + L.S.LIMIT_LEN] = bytes(L.S.LIMIT_LEN)
+    return bytes(b)
+
+
 def run_hook(mem, raw, port, lv=0, rv=0, st_l=0, st_r=0):
     """Ejecuta el gancho. lv/rv = valor analógico de L/R; st_l/st_r = byte de estado (histéresis) del hueco."""
     cpu = Sh4(mem)
@@ -449,7 +456,7 @@ class Layer(unittest.TestCase):
                 img[a - L.LOAD_BASE:a - L.LOAD_BASE + len(d)] = d
             self.assertNotEqual(bytes(img), base)
             L.unpatch(img)
-            self.assertEqual(bytes(img), base)
+            self.assertEqual(bytes(img), base)                          # sin COIN no se toca la zona del limitador
 
     @unittest.skipUnless(os.environ.get("KOFXI_TRACK04"), "sin GDI local")
     def test_real_game_code_matches_original(self):
@@ -527,6 +534,7 @@ def base_game_image():
     def put(a, data):
         img[off(a):off(a) + len(data)] = data
     put_coin_site(put)
+    put(L.LIMIT_ADDR - len(L.LIMIT_STUB), L.LIMIT_STUB)
     return img
 
 
@@ -551,8 +559,9 @@ class Coin(unittest.TestCase):
         self.assertGreaterEqual(L.COIN_WORD, L.STUB_ADDR + L.TAB_OFF + 2 * L.TABLE_SIZE)      # no pisa las tablas
         self.assertGreaterEqual(L.CHEAT_MAX_RECORDS, len(L.cheat_records((1 << len(L.CHEATS)) - 1)))
         # el stub salta a la rutina de moneda; la rutina encadena a cheats o al juego
-        self.assertIn(struct.pack("<I", L.COIN_ADDR), L.build_stub(coin=True)[0])
-        self.assertNotIn(struct.pack("<I", L.COIN_ADDR), L.build_stub()[0])
+        self.assertIn(struct.pack("<I", L.LIMIT_ADDR), L.build_stub(coin=True)[0])      # stub -> limitador -> moneda
+        self.assertIn(struct.pack("<I", L.COIN_ADDR), L.S.build_coin_limit(L.LIMIT_ADDR, L.COIN_ADDR))
+        self.assertNotIn(struct.pack("<I", L.LIMIT_ADDR), L.build_stub()[0])
         self.assertEqual(len(L.build_stub(coin=True)[0]), len(L.build_stub()[0]))
         self.assertEqual(L.build_coin_routine()[-4:], struct.pack("<I", L.RESET_ADDR))
         self.assertEqual(L.build_coin_routine(cheats=True)[-4:], struct.pack("<I", L.CHEAT_ADDR))
@@ -600,6 +609,20 @@ class Coin(unittest.TestCase):
         self.assertEqual(self.coin_byte(mem), L.COIN_IDLE)
         run_hook(mem, 0xFFFF & ~L.COIN_BIT, 0)           # P1 sí tiene COIN pero D lo fuerza a 1 la tabla: tampoco
         self.assertEqual(self.coin_byte(mem), L.COIN_IDLE)
+
+    def test_holding_the_coin_gives_a_single_short_pulse(self):
+        mem = fake_image({0: self.Z_COIN, 1: self.A_COIN})
+        held = [0xFFFF & ~self.BIT_Z, 0xFFFF & ~self.BIT_A]
+        for port in (0, 1):
+            seen = []
+            for _ in range(300):                                        # 5 s apretada
+                run_hook(mem, held[port], port)
+                seen.append(self.coin_byte(mem) != L.COIN_IDLE)
+            self.assertEqual(seen, [True] * L.COIN_PULSE + [False] * (300 - L.COIN_PULSE))
+            run_hook(mem, 0xFFFF, port)                                 # al soltar se rearma
+            run_hook(mem, held[port], port)
+            self.assertNotEqual(self.coin_byte(mem), L.COIN_IDLE)
+            run_hook(mem, 0xFFFF, port)
 
     def test_triggers_can_be_the_coin(self):
         # L actúa como Z (si la tabla tiene Z): con Z = COIN, L inserta moneda; R es C (E en este layout)
@@ -674,7 +697,7 @@ class Coin(unittest.TestCase):
         self.assertEqual(got[off(L.COIN_WORD)], L.COIN_IDLE)
         self.assertEqual(bytes(got[off(L.COIN_ADDR):off(L.COIN_ADDR) + 60]), L.build_coin_routine())
         L.unpatch(got)
-        self.assertEqual(bytes(got), base)
+        self.assertEqual(without_limiter(got), without_limiter(base))
         with self.assertRaises(SystemExit):              # un GDI ya parcheado no vuelve a parchearse
             L.check_original(bytearray(open(out, "rb").read()))
 
@@ -710,7 +733,7 @@ class Coin(unittest.TestCase):
         for a, d in L.build_patches(lay, 0, pool).items():
             patched[a - L.LOAD_BASE:a - L.LOAD_BASE + len(d)] = d
         L.unpatch(patched)
-        self.assertEqual(bytes(patched), bytes(img))
+        self.assertEqual(without_limiter(patched), without_limiter(img))
 
 
 class Hotkeys(unittest.TestCase):

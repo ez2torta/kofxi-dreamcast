@@ -5,7 +5,7 @@ Informe: [loader mínimo](../../docs/research/runtime/dreamcast-button-config-lo
 
 Sigue el patrón de senkosp2dreamcast (`loader/main.c`, `kit/loader/handoff.S`): KOS arranca, se muestra
 un menú, el juego se lee a RAM alta y `handoff.S` lo copia a `0x8C010000` y salta. El menú es de texto
-(fuente de la BIOS) con la portada abajo a la izquierda. El Makefile la convierte desde `assets/cover_src.jpg` (Pillow);
+(fuente de la BIOS) con la portada abajo a la izquierda. El Makefile la convierte desde `assets/cover_src.jpg` (NGBC: `cover_ngbc.jpg`) con Pillow;
 sin ese archivo o sin Pillow el loader se compila sin portada. La capa de `../button-layer/layer.py` se aplica **a la copia en RAM**;
 el disco no se parchea. Con menú el parche se aplica siempre (lleva el reset); con `LOADER_MENU=0` no se toca ni un byte.
 

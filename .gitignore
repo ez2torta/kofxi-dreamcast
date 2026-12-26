@@ -15,6 +15,7 @@ dreamcast/gdi-from-rom/templates/
 # Portada: solo se versiona la fuente; lo convertido se regenera
 dreamcast/loader/assets/*
 !dreamcast/loader/assets/cover_src.jpg
+!dreamcast/loader/assets/cover_ngbc.jpg
 # Opcionales locales
 dreamcast/loader/madgear_data.h
 

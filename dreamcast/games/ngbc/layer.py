@@ -7,6 +7,7 @@ Camino de cada lectura del mando:
   * STUB, COIN y COIN_STATE van en rutinas de grabación de flash de la placa Atomiswave que la conversión ya anula
     (nop nop rts nop en 0x8C122B7E y 0x8C122C92); nada fuera de ellas apunta a esos trechos;
   * L y R pasan a Z y C antes de la tabla; los dos literales que hacían R = C en el juego se neutralizan;
+  * el limitador (0x8C122D54) recorta la moneda a un pulso de ~130 ms: el juego da COIN ERROR y se cuelga si queda apretada más de ~1 s;
   * COIN sale por el bit 11, que se suelta antes de volver al juego; el estado va a COIN_STATE[hueco] (0 = P1, 6 = P2) y la rutina
     de monedas del juego (0x8C11BBC4) lee de ahí en vez de leer el gatillo L. La tabla fuerza siempre ese bit;
   * el logo de la VMU lo dibuja el loader; el trecho de arranque que lo dibujaba vuelve al original.
@@ -41,6 +42,7 @@ TAB_OFF = 160
 TABLES_ADDR = STUB_ADDR + TAB_OFF
 COIN_STATE = 0x8C122C68         # 24 bytes, uno por hueco
 COIN_ADDR = 0x8C122C9C
+LIMIT_ADDR = 0x8C122D54         # limitador del pulso de moneda (sh4layer.py), en otra rutina de grabación de flash anulada
 DEAD = ((0x8C122B86, 0x8C122C90), (0x8C122C9A, 0x8C122CCC))
 HOOK_RET = 0x8C022146
 RESET_EXIT = 0x8C0101B4
@@ -59,7 +61,7 @@ def table_for(layout):
 
 
 def build_stub():
-    return S.build_stub(STUB_ADDR, TAB_OFF, THR_ADDR, COIN_ADDR)
+    return S.build_stub(STUB_ADDR, TAB_OFF, THR_ADDR, LIMIT_ADDR)
 
 
 def build_coin(addr=COIN_ADDR):
@@ -82,6 +84,7 @@ def edits():
         (STUB_ADDR, build_stub()[0] + bytes(2 * TABLE_SIZE), 0x6050FCAF),
         (COIN_STATE, bytes(24), 0x242A2B12),
         (COIN_ADDR, build_coin(), 0xA12543A8),
+        (LIMIT_ADDR, S.build_coin_limit(LIMIT_ADDR, COIN_ADDR), 0x27F091D3),
         (0x8C158000, bytes(0x2C0), 0xA2F471D3),                           # zona del logo: ceros, como en la ROM
     ]
 

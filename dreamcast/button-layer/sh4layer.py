@@ -7,6 +7,9 @@ TABLE_SIZE = 32
 N_PAIRS = 6
 STATE_R_OFF = 0x18              # el estado de R está 0x18 bytes después del de L
 COIN_BIT = 1 << 11
+COIN_PULSE = 8                  # lecturas del mando que dura el pulso de moneda (~130 ms); el juego da COIN ERROR pasado ~1 s
+LIMIT_COUNTERS = 48             # los contadores (un byte por hueco: 0, 6, 12, 18) van a esta distancia del limitador
+LIMIT_LEN = 68
 BTN = ["A", "B", "X", "Y", "C", "Z"]            # orden del editor y de web_cfg
 # Funciones en el orden del editor; si cambia, subir la versión de layout_store.h y de web_cfg (menu_draw.h, web/core.js)
 FUNCS = ["LP", "HP", "LK", "HK", "E", "HP+LP", "HK+LK", "LP+LK", "HP+HK", "COIN", "NONE"]
@@ -128,3 +131,26 @@ def build_stub(addr, tab_off, thr_addr, dest):
     blob += struct.pack("<IIII", addr + tab_off, thr_addr, 0xFFFF0000, dest)
     blob += bytes(tab_off - len(blob))
     return blob, addr + tab_off
+
+
+def build_coin_limit(addr, dest):
+    """Limitador de la moneda, entre el stub y la rutina de moneda: deja pasar COIN_PULSE lecturas seguidas con el bit 11 pulsado y después
+    lo suelta en r0, hasta que se suelte el botón. Así mantenerlo apretado mete una sola moneda y no salta COIN ERROR.
+    Entra y sale con la palabra en r0 y el hueco en @(8,r15); no toca r2 ni r3."""
+    code = [mov_l_disp(1, 15, 2),                       #  0 r1 = hueco
+            mov_l_pc(4, pc_disp(addr, 1, 40)),          #  2 r4 = &contadores
+            add(1, 4), mov_imm(6, 8), shll8(6),         #  4 r4 += hueco; r6 = 0x0800
+            mov_imm(5, 0), tst(6, 0),                   # 10 T = pulsada
+            bf_(14, 30),                                # 14 suelta -> contador = 0
+            mov_b(4, 5), mov_imm(7, COIN_PULSE),        # 16
+            cmp_hs(7, 5), bf_(22, 28),                  # 20 T = pulso agotado
+            or_(6, 0), add_imm(5, -1),                  # 24 suelta el bit y deja el contador como estaba
+            add_imm(5, 1),                              # 28
+            mov_b_st(5, 4),                             # 30
+            mov_l_pc(1, pc_disp(addr, 16, 44)),         # 32
+            jmp(1), NOP, NOP]                           # 34
+    blob = b"".join(code) + struct.pack("<II", addr + LIMIT_COUNTERS, dest)
+    blob += bytes(LIMIT_LEN - len(blob))
+    assert addr % 4 == 0 and len(blob) == LIMIT_LEN
+    return blob
+
